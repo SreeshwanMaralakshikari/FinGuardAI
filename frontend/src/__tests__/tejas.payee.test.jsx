@@ -1,5 +1,5 @@
-// TEJAS D1 (step 1, frontend): payee helpers, the UPI ID field and result notice on Submit, the payee panel for
-// analysts, the payee profile page and the payee watchlist page.
+// TEJAS D1 (frontend): payee helpers, the UPI ID field and result notice on Submit, the payee panel for
+// analysts, the payee profile page and the payee watchlist page (step 1); the "Payee risk" breakdown row (step 2).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -15,6 +15,9 @@ import PayeePanel from '../components/common/PayeePanel.jsx';
 import PayeeNotice from '../components/common/PayeeNotice.jsx';
 import PayeeProfile from '../pages/analyst/PayeeProfile.jsx';
 import PayeeWatchlist from '../pages/analyst/PayeeWatchlist.jsx';
+import ScoreBreakdown from '../components/common/ScoreBreakdown.jsx';
+import FraudExplanation from '../components/common/FraudExplanation.jsx';
+import ScoringPipeline from '../components/common/ScoringPipeline.jsx';
 
 vi.mock('../api/axios.js', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
@@ -131,7 +134,7 @@ describe('SubmitTransaction: payee UPI ID', () => {
     fill();
     type(/payee upi id/i, MULE);
     submit();
-    expect(await screen.findByText(/received money in confirmed fraud cases/)).toBeInTheDocument();
+    expect(await screen.findByText(/on our fraud watchlist because it is linked to reported fraud/)).toBeInTheDocument();
     expect(screen.getByText('Paid to').parentElement).toHaveTextContent(`Paid to${MULE}`);
   });
 
@@ -326,5 +329,56 @@ describe('PayeeWatchlist', () => {
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/analyst-api/payees/watchlist/w1', { data: { note: 'false report' } }));
     expect(await screen.findByText('No payees here')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('step 2: the "Payee risk" row of the score breakdown', () => {
+  const SEVEN = [
+    { rule: 'velocity', label: 'Transaction velocity', points: 0, max: 20 },
+    { rule: 'amount', label: 'Amount anomaly', points: 15, max: 35 },
+    { rule: 'location', label: 'Unusual location', points: 0, max: 15 },
+    { rule: 'device', label: 'Device risk', points: 0, max: 50 },
+    { rule: 'time', label: 'Unusual time of day', points: 0, max: 10 },
+    { rule: 'merchant', label: 'High-risk merchant', points: 0, max: 35 },
+    { rule: 'payee', label: 'Payee risk', points: 50, max: 60 },
+  ];
+
+  it('is listed as rule 7 with its points, its own colour, and counted in the total and the text summary', () => {
+    const { container } = render(<ScoreBreakdown breakdown={SEVEN} fraudScore={65} />);
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 7 + 1);
+    const row = within(table).getByRole('rowheader', { name: /Payee risk/ }).closest('tr');
+    expect(row).toHaveTextContent('7Payee risk50 / 60');
+    expect(within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')).toHaveTextContent('65');
+    expect(screen.getByRole('img')).toHaveAccessibleName(/65 points in total.*Payee risk 50 of 60/);
+    const markers = [...container.querySelectorAll('tbody span[aria-hidden="true"]')].map((el) => /bg-([a-z]+-\d+)/.exec(el.className)[1]);
+    expect(markers[6]).toBe('indigo-700');
+    expect(new Set(markers).size).toBe(7);
+  });
+
+  it('older payments with six rows still render unchanged (no empty seventh row)', () => {
+    render(<ScoreBreakdown breakdown={SEVEN.slice(0, 6)} />);
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(1 + 6 + 1);
+    expect(screen.queryByText('Payee risk')).toBeNull();
+  });
+});
+
+describe('step 2: the payee watchlist hold is explained as such', () => {
+  const SHAP = [{ feature: 'amount', label: 'Payment amount', value: '₹500', shap: 0.1 }];
+  const HOLD = { engine: 'ML', modelVersion: 'fg-xgb-v1', fraudProbability: 0.03, mlScore: 3, ruleScore: 50, ruleFloor: true, watchlistHold: true, shapBaseValue: -4, shapValues: SHAP };
+
+  it('the ML note names the watchlist and the hold, not the alert-only policy floor', () => {
+    render(<FraudExplanation scoring={HOLD} breakdown={[{ rule: 'payee', label: 'Payee risk', points: 50, max: 60 }]} fraudScore={50} />);
+    const note = screen.getByTestId('ml-rule-floor');
+    expect(note).toHaveTextContent('The payee is on the fraud watchlist, so the payment was held or blocked on the rule engine\'s score although the model alone gave 3/100.');
+    expect(note).toHaveTextContent('The model does not know about payees yet.');
+    expect(note).not.toHaveTextContent('only the model can hold or block');
+  });
+
+  it('the pipeline says who decided, and counts seven rules', () => {
+    render(<ScoringPipeline result={{ fraudScore: 50, riskLevel: 'HIGH', recommendedAction: 'HOLD', scoring: HOLD }} />);
+    const view = screen.getByTestId('scoring-pipeline');
+    expect(view).toHaveTextContent('Decided by: Model, raised by the payee watchlist.');
+    expect(view).toHaveTextContent('Seven warning-sign rules');
   });
 });

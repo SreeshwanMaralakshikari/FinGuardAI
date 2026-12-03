@@ -73,7 +73,7 @@ describe('ML engine in processTransaction', () => {
     expect(stored.scoring.shapValues[0]).toEqual({ feature: 'isNewDevice', label: 'New device for this customer', value: 'Yes', shap: 3.2 });
     expect(stored.reasons).toEqual(mlAnswer().reasons);
 
-    // the rule engine's opinion is kept for comparison, and the breakdown is still its six rules
+    // the rule engine's opinion is kept for comparison, and the breakdown is still its seven rules
     const rules = checkFraud({
       transaction: { ...payload(), timestamp: stored.timestamp },
       behaviorProfile: { transactionVelocity: { perHour: 0, perDay: 0 } },
@@ -81,7 +81,7 @@ describe('ML engine in processTransaction', () => {
       thresholds: null,
     });
     expect(stored.scoring.ruleScore).toBe(rules.fraudScore);
-    expect(stored.scoreBreakdown).toHaveLength(6);
+    expect(stored.scoreBreakdown).toHaveLength(7);
 
     // alert: engine mirrored; two different signals → COMPOSITE
     expect(alert).toBeTruthy();

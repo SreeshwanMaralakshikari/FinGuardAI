@@ -134,7 +134,9 @@ export default function ModelCard() {
           <p className="text-sm text-gray-600">
             The live system adds a policy floor: a merchant on the admin&apos;s high-risk list, a blacklisted device or an
             amount above the high-value limit always raises an alert when the rules rate it MEDIUM. It does not change
-            holds and blocks, which is why the HIGH columns are identical.
+            holds and blocks, which is why the HIGH columns are identical. A payee on the fraud watchlist is a stronger
+            policy: it always holds the payment for review. The simulated data has no payees yet, so it is not part of
+            these figures.
           </p>
 
           <h3 className="pt-4 font-display text-xl font-bold text-gray-900">By type of fraud (held or blocked)</h3>

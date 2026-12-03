@@ -27,18 +27,23 @@ const BASE_BEHAVIOR = {
 };
 const run = (o = {}) => checkFraud({ transaction: SAFE_TXN, behaviorProfile: BASE_BEHAVIOR, deviceReputation: null, thresholds: BASE_THRESHOLDS, ...o });
 
-// every rule at (or above) its cap: 20 + 35 + 15 + 50 + 10 + 35 = 165 raw points
+// every rule at (or above) its cap: 20 + 35 + 15 + 50 + 10 + 35 + 60 = 225 raw points
+// (TEJAS step 2: a watchlisted, mule-like UPI ID paid for the first time with a large amount → payee 50 + 25 + 10, cap 60)
 const WORST = () => run({
-  transaction: { ...SAFE_TXN, amount: 90000, merchantCategory: 'CASINO', deviceId: 'new-dev', location: { city: 'Delhi' }, timestamp: new Date('2026-01-15T22:30:00.000Z') },
+  transaction: {
+    ...SAFE_TXN, amount: 90000, merchantCategory: 'CASINO', deviceId: 'new-dev', location: { city: 'Delhi' },
+    timestamp: new Date('2026-01-15T22:30:00.000Z'), payee: { key: 'vpa:mule.collect01@ybl', vpa: 'mule.collect01@ybl' },
+  },
   behaviorProfile: { ...BASE_BEHAVIOR, transactionVelocity: { perHour: 9, perDay: 30 }, usualHours: [10, 11, 12] },
   deviceReputation: { reputationScore: 5, isBlacklisted: true },
+  payeeSignals: { firstTimePayee: true, payeeAgeDays: 0, sendersLast24h: 6, inflowLast24h: 90000, watchlisted: true },
 });
 
 describe('B-01 score breakdown', () => {
-  it('lists all six rules in a fixed order, points 0 included, max = the rule cap', () => {
+  it('lists all seven rules in a fixed order, points 0 included, max = the rule cap', () => {
     const { breakdown, rawScore } = run();
-    expect(breakdown.map((b) => b.rule)).toEqual(['velocity', 'amount', 'location', 'device', 'time', 'merchant']);
-    expect(breakdown.map((b) => b.max)).toEqual([20, 35, 15, 50, 10, 35]);
+    expect(breakdown.map((b) => b.rule)).toEqual(['velocity', 'amount', 'location', 'device', 'time', 'merchant', 'payee']);
+    expect(breakdown.map((b) => b.max)).toEqual([20, 35, 15, 50, 10, 35, 60]);
     expect(breakdown.every((b) => b.points === 0 && typeof b.label === 'string' && b.label.length > 0)).toBe(true);
     expect(Object.keys(breakdown[0]).sort()).toEqual(['label', 'max', 'points', 'rule']);
     expect(rawScore).toBe(0);
@@ -54,9 +59,9 @@ describe('B-01 score breakdown', () => {
 
   it('sum(points) === rawScore and fraudScore === min(100, rawScore), also above the clamp', () => {
     const r = WORST();
-    expect(r.breakdown.map((b) => b.points)).toEqual([20, 35, 15, 50, 10, 35]);
+    expect(r.breakdown.map((b) => b.points)).toEqual([20, 35, 15, 50, 10, 35, 60]);
     expect(r.breakdown.reduce((s, b) => s + b.points, 0)).toBe(r.rawScore);
-    expect(r.rawScore).toBe(165);
+    expect(r.rawScore).toBe(225);
     expect(r.fraudScore).toBe(100);
     expect(r.fraudScore).toBe(Math.min(100, r.rawScore));
     for (const b of r.breakdown) expect(b.points).toBeLessThanOrEqual(b.max);

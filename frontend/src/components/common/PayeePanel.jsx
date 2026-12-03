@@ -3,7 +3,8 @@
  * @description TEJAS D1: for analysts — who received the money and what was known about that payee when the
  *   payment was made (stored `payeeSignals`, earlier payments only). Links to the payee profile.
  *   Payments made before payee tracking have no `payee`: the merchant is shown with a short note.
- *   Step 1 is "shadow mode": these signals are shown but did not change the fraud score.
+ *   Since TEJAS step 2 they also score: the "Payee risk" rule in the score breakdown, and a watchlisted payee always
+ *   holds the payment (even when the ML model scored it).
  */
 import { Link } from 'react-router-dom';
 import { formatCurrency } from '../../utils/common.js';

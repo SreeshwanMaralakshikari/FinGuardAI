@@ -49,7 +49,7 @@ const STEPS = [
   },
   {
     title: 'Two engines score it',
-    text: 'A rule engine checks six known warning signs. An XGBoost model trained on 5.4 lakh simulated payments weighs 15 behaviour signals together and explains its score with SHAP values.',
+    text: 'A rule engine checks seven known warning signs, including who receives the money. An XGBoost model trained on 5.4 lakh simulated payments weighs 15 behaviour signals together and explains its score with SHAP values.',
   },
   {
     title: 'The score decides',

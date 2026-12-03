@@ -2,7 +2,8 @@
  * @file src/components/common/ScoreBreakdown.jsx
  * @description B-01: "why this score" — a segmented bar (one segment per scoring rule, width =
  *   points / total of the rules' maximums) plus a table of rule, points and maximum.
- *   Backend shape: scoreBreakdown = [{ rule, label, points, max }] (six entries; legacy rows: []).
+ *   Backend shape: scoreBreakdown = [{ rule, label, points, max }] (seven entries since TEJAS step 2 added the
+ *   payee rule; payments scored before it have six; legacy rows: []). One colour per rule, none repeated.
  *   Accessibility: the bar is one image with a text summary (aria-label); the table repeats every
  *   value as text, and each row carries a numbered marker that is also printed on its bar segment
  *   when it is wide enough — colour is never the only cue. Renders nothing when there is no data.
@@ -17,6 +18,7 @@ const SEGMENT = [
   'bg-fuchsia-700 text-on-accent',
   'bg-orange-700 text-on-accent',
   'bg-slate-700 text-on-accent',
+  'bg-indigo-700 text-on-accent', // TEJAS step 2: payee risk
 ];
 
 /**

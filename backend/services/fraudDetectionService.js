@@ -4,7 +4,7 @@
  * Pure fraud-detection engine for FinGuardAI.
  *
  * Purpose:
- *   Evaluates a transaction against six independent rule evaluators and
+ *   Evaluates a transaction against seven independent rule evaluators and
  *   aggregates their scores into a single fraudScore (0–100).  The score
  *   is then mapped to a riskLevel using systemConfig score thresholds, and
  *   a recommendedAction and estimatedLoss are derived from the riskLevel.
@@ -14,16 +14,19 @@
  *     • No socket emits
  *     • No imports of NotificationModel, AuditLogModel, or any Mongoose model
  *
- * Six internal rule evaluators (not exported):
+ * Seven internal rule evaluators (not exported):
  *   1. velocityCheck       — transaction velocity vs configured limits  (≤ 20 pts)
  *   2. amountAnomalyCheck  — absolute & relative amount anomaly         (≤ 35 pts)
  *   3. locationCheck       — new / unusual city detection               (≤ 15 pts)
  *   4. deviceCheck         — unknown device + reputation score          (≤ 50 pts)
  *   5. timePatternCheck    — unusual hour of day                        (≤ 10 pts)
  *   6. merchantRiskCheck   — high-risk merchant category                (≤ 35 pts)
+ *   7. payeeCheck          — TEJAS D1: watchlisted payee, possible mule
+ *                            account, first payment to a UPI ID with a
+ *                            large amount                                (≤ 60 pts, see PAYEE_RULE)
  *
  * Exported function:
- *   checkFraud({ transaction, behaviorProfile, deviceReputation, thresholds })
+ *   checkFraud({ transaction, behaviorProfile, deviceReputation, thresholds, payeeSignals })
  *     → { fraudScore, riskLevel, reasons, recommendedAction, estimatedLoss, signals,
  *         breakdown, rawScore }
  *
@@ -32,6 +35,8 @@
  * @param {Object} [opts.behaviorProfile]  BehaviorProfileModel document (null for new users)
  * @param {Object} [opts.deviceReputation] DeviceReputationModel document (null for new devices)
  * @param {Object} [opts.thresholds]       Thresholds from SystemConfigModel (null when DB is unseeded)
+ * @param {Object} [opts.payeeSignals]     TEJAS D1: services/payeeService.computePayeeSignals result
+ *                                         (null when the lookup failed: the payee rule then adds 0 points)
  *
  * @returns {{\
  *   fraudScore:         number,   // 0–100
@@ -43,9 +48,10 @@
  *                                 // (AMOUNT_ANOMALY, VELOCITY_BREACH, …) — lets callers classify
  *                                 // an alert without parsing the reason text (L-15)
  *   breakdown:          Array<{ rule, label, points, max }>,
- *                                 // B-01: ALL six rules in a fixed order (velocity, amount, location,
- *                                 // device, time, merchant); points 0 included, max = the rule cap
- *   rawScore:           number,   // B-01: sum of the six rule points BEFORE the clamp to 0–100
+ *                                 // B-01: ALL seven rules in a fixed order (velocity, amount, location,
+ *                                 // device, time, merchant, payee); points 0 included, max = the rule cap
+ *                                 // (payments stored before TEJAS step 2 keep their six rows)
+ *   rawScore:           number,   // B-01: sum of the seven rule points BEFORE the clamp to 0–100
  * }}
  *
  * Also exported for the Phase 10 ML path (services/scoringService.js), so an ML score is
@@ -53,8 +59,12 @@
  *   resolveThresholds(thresholds)                      → effective admin settings (defaults per field)
  *   decisionForScore(fraudScore, amount, bands)        → { riskLevel, recommendedAction, estimatedLoss }
  *   findHighRiskMerchant(merchantCategory, configured) → matched high-risk entry or undefined
- *   hardRuleSignals({ transaction, deviceReputation, thresholds }) → [{ key, type, reason, feature }] for a
- *                              blacklisted device / high-risk merchant / high-value amount (the ML rule floor)
+ *   hardRuleSignals({ transaction, deviceReputation, thresholds, payeeSignals })
+ *                              → [{ key, type, reason, feature, hold? }] for a blacklisted device / high-risk
+ *                              merchant / high-value amount / watchlisted payee (the ML rule floor; `hold` = the
+ *                              watchlisted payee, which may raise the ML score to HIGH and beyond)
+ *   payeeRuleMax(scoreThresholds) → the payee rule's cap for the effective bands
+ *   PAYEE_RULE                     → the payee rule's points and conditions (one place, re-measured in step 2b)
  */
 
 import { getHourInAppZone } from '../config/timeZone.js';
@@ -244,18 +254,97 @@ const merchantRiskCheck = (transaction, thresholds) => {
   return { score: Math.min(score, 35), reasons, type: 'HIGH_RISK_MERCHANT' };
 };
 
+// ─── Rule evaluator 7 — Payee (TEJAS D1, step 2) ─────────────────────────────
+/**
+ * Points and conditions of the payee rule, in ONE place. Fixed values (not admin settings) on purpose: step 2b
+ * re-measures them with the Python copy of the rules (ml-service/training/rule_engine.py) on the generated data.
+ *   watchlistPoints  a payee on the active watchlist (confirmed fraud or an analyst report). At least the HIGH band,
+ *                    so the payment is at least HELD whatever the admin bands are (see payeeRuleMax).
+ *   mulePoints       a UPI ID first paid at most muleMaxAgeDays ago that at least muleMinSenders different
+ *                    customers paid in the last 24 h: money collected from many people by a new account is the
+ *                    classic mule pattern. UPI IDs only: a shop is normally paid by many customers.
+ *   firstLargePoints a customer WITH a payment history pays a UPI ID for the first time, and more than largeRatio ×
+ *                    their usual average: the authorised-push (scam) pattern, where a victim is talked into paying a
+ *                    new PERSON a large sum. Not for merchant payees (a big purchase at a new shop is ordinary), and
+ *                    not without a history (then every payee is "first time"; the amount rule already covers the
+ *                    high-value case). Together with the amount rule (+15) this is MEDIUM (an alert), the basis of
+ *                    the D2 scam check.
+ */
+const PAYEE_RULE = Object.freeze({
+  watchlistPoints: 50,
+  mulePoints: 25,
+  muleMaxAgeDays: 7,
+  muleMinSenders: 3,
+  firstLargePoints: 10,
+  largeRatio: 3,
+  max: 60,
+});
+
+/**
+ * Cap of the payee rule for the effective bands: normally PAYEE_RULE.max; when the admin moved the HIGH band above
+ * it, the cap follows, so a watchlisted payee alone still reaches HIGH.
+ * @param {{ highMin: number }} scoreThresholds  effective bands (resolveThresholds)
+ */
+const payeeRuleMax = ({ highMin }) => Math.max(PAYEE_RULE.max, highMin);
+
+/** Points for a watchlisted payee: PAYEE_RULE.watchlistPoints, or the HIGH band when that is higher. */
+const watchlistPoints = ({ highMin }) => Math.max(PAYEE_RULE.watchlistPoints, highMin);
+
+// Reason sentences. The PAYING CUSTOMER sees them (submit response, history), so they never reveal other customers'
+// activity (how many people paid the payee, how much it received): analysts see those numbers on the payee panel.
+const WATCHLISTED_PAYEE_REASON = 'This payee is on the fraud watchlist (linked to reported fraud)';
+const MULE_PAYEE_REASON = 'This UPI ID is new and is receiving money from many different people, a pattern seen in mule accounts';
+const firstLargeReason = (amount) =>
+  `First payment to this UPI ID, and the amount ₹${formatRupees(amount)} is much larger than this customer usually pays`;
+
+/** Is the payee a UPI ID (not a merchant name)? */
+const isVpaPayee = (transaction) => Boolean(transaction.payee?.vpa);
+
+const payeeCheck = (transaction, behaviorProfile, payeeSignals, thresholds) => {
+  const reasons = [];
+  let score = 0;
+
+  if (payeeSignals) {
+    if (payeeSignals.watchlisted) {
+      score += watchlistPoints(thresholds.scoreThresholds);
+      reasons.push(WATCHLISTED_PAYEE_REASON);
+    }
+
+    if (isVpaPayee(transaction)
+      && payeeSignals.payeeAgeDays <= PAYEE_RULE.muleMaxAgeDays
+      && payeeSignals.sendersLast24h >= PAYEE_RULE.muleMinSenders) {
+      score += PAYEE_RULE.mulePoints;
+      reasons.push(MULE_PAYEE_REASON);
+    }
+
+    const amount = transaction.amount ?? 0;
+    const avgAmount = behaviorProfile?.avgTransactionAmount ?? 0;
+    if (isVpaPayee(transaction) && payeeSignals.firstTimePayee
+      && avgAmount > 0 && amount > avgAmount * PAYEE_RULE.largeRatio) {
+      score += PAYEE_RULE.firstLargePoints;
+      reasons.push(firstLargeReason(amount));
+    }
+  }
+
+  return { score: Math.min(score, payeeRuleMax(thresholds.scoreThresholds)), reasons, type: 'PAYEE_RISK' };
+};
+
 // ─── Hard signals (Phase 10 rule floor) ─────────────────────────────────────────
 /**
  * The rule findings that are an explicit POLICY, not a statistical hint: a device the system has
  * blacklisted, a merchant category the admin put on the high-risk list, and an amount above the admin's
  * high-value threshold. With the ML model on, services/scoringService.js makes sure a payment with one of
  * them is never rated below MEDIUM when the rules rate it MEDIUM or higher (alert-only floor).
- * Same conditions and the same reason sentences as deviceCheck / merchantRiskCheck / amountAnomalyCheck.
- * `feature` is the ML feature that says the same thing, so its (duplicate) model reason can be dropped.
- * @param {{ transaction: object, deviceReputation?: object|null, thresholds?: object|null }} args
- * @returns {Array<{ key: string, type: string, reason: string, feature: string }>}  empty when none fired
+ * TEJAS step 2: a payee on the watchlist is policy too, and a stronger one (`hold: true`): fraud to it was confirmed
+ * in a case or reported by an analyst, and the model v1 knows nothing about payees. Its floor is the full rule score (HIGH or more), so
+ * the payment is held and reaches the analyst queue (MEDIUM never does).
+ * Same conditions and the same reason sentences as deviceCheck / merchantRiskCheck / amountAnomalyCheck / payeeCheck.
+ * `feature` is the ML feature that says the same thing, so its (duplicate) model reason can be dropped
+ * (null for the watchlisted payee: model v1 has no payee feature).
+ * @param {{ transaction: object, deviceReputation?: object|null, thresholds?: object|null, payeeSignals?: object|null }} args
+ * @returns {Array<{ key: string, type: string, reason: string, feature: string|null, hold?: true }>}  empty when none fired
  */
-const hardRuleSignals = ({ transaction, deviceReputation = null, thresholds = null }) => {
+const hardRuleSignals = ({ transaction, deviceReputation = null, thresholds = null, payeeSignals = null }) => {
   const effective = resolveThresholds(thresholds);
   const found = [];
   if (deviceReputation?.isBlacklisted) {
@@ -269,10 +358,14 @@ const hardRuleSignals = ({ transaction, deviceReputation = null, thresholds = nu
   if (amount > effective.amountThreshold) {
     found.push({ key: 'HIGH_VALUE_AMOUNT', type: 'AMOUNT_ANOMALY', reason: highValueReason(amount, effective.amountThreshold), feature: 'amount' });
   }
+  if (payeeSignals?.watchlisted) {
+    found.push({ key: 'WATCHLISTED_PAYEE', type: 'PAYEE_RISK', reason: WATCHLISTED_PAYEE_REASON, feature: null, hold: true });
+  }
   return found;
 };
 
 // ─── Rule catalogue for the score breakdown (B-01) — `max` mirrors the Math.min cap of each evaluator ─
+// (the payee cap depends on the bands, so its `max` here is the default and checkFraud fills in the effective one)
 const RULES = Object.freeze([
   { rule: 'velocity', label: 'Transaction velocity',   max: 20 },
   { rule: 'amount',   label: 'Amount anomaly',         max: 35 },
@@ -280,6 +373,7 @@ const RULES = Object.freeze([
   { rule: 'device',   label: 'Device risk',            max: 50 },
   { rule: 'time',     label: 'Unusual time of day',    max: 10 },
   { rule: 'merchant', label: 'High-risk merchant',     max: 35 },
+  { rule: 'payee',    label: 'Payee risk',             max: PAYEE_RULE.max },
 ]);
 
 // ─── Input normalisation (AUD-18) ─────────────────────────────────────────────
@@ -383,42 +477,37 @@ const checkFraud = ({
   behaviorProfile   = null,
   deviceReputation  = null,
   thresholds        = null,   // null mirrors findOne() return for unseeded DBs (C-P5-02)
+  payeeSignals      = null,   // TEJAS D1: null = unknown (lookup failed) → the payee rule adds 0 points
 }) => {
   const effectiveThresholds = resolveThresholds(thresholds);
 
-  // Run all six evaluators
+  // Run all seven evaluators
   const velocity = velocityCheck(transaction, behaviorProfile, effectiveThresholds);
   const amount   = amountAnomalyCheck(transaction, behaviorProfile, effectiveThresholds);
   const location = locationCheck(transaction, behaviorProfile);
   const device   = deviceCheck(transaction, behaviorProfile, deviceReputation, effectiveThresholds);
   const time     = timePatternCheck(transaction, behaviorProfile);
   const merchant = merchantRiskCheck(transaction, effectiveThresholds);
+  const payee    = payeeCheck(transaction, behaviorProfile, payeeSignals, effectiveThresholds);
+  const results  = [velocity, amount, location, device, time, merchant, payee]; // the order of RULES
 
   // Aggregate
-  const rawScore   = velocity.score + amount.score + location.score +
-                     device.score   + time.score   + merchant.score;
+  const rawScore   = results.reduce((sum, rule) => sum + rule.score, 0);
   const fraudScore = Math.min(100, Math.max(0, rawScore));
 
-  // B-01: per-rule explanation. Fixed order, all six rules, 0 points included;
+  // B-01: per-rule explanation. Fixed order, all seven rules, 0 points included;
   // `max` is the cap each evaluator applies, so sum(points) === rawScore.
   const breakdown = RULES.map(({ rule, label, max }, i) => ({
     rule,
     label,
-    points: [velocity, amount, location, device, time, merchant][i].score,
-    max,
+    points: results[i].score,
+    max: rule === 'payee' ? payeeRuleMax(effectiveThresholds.scoreThresholds) : max,
   }));
 
-  const reasons = [
-    ...velocity.reasons,
-    ...amount.reasons,
-    ...location.reasons,
-    ...device.reasons,
-    ...time.reasons,
-    ...merchant.reasons,
-  ];
+  const reasons = results.flatMap((rule) => rule.reasons);
 
   // Which rules fired (alert classification without parsing reason text)
-  const signals = [velocity, amount, location, device, time, merchant]
+  const signals = results
     .filter((rule) => rule.reasons.length > 0)
     .map((rule) => rule.type);
 
@@ -446,4 +535,6 @@ export {
   decisionForScore,
   findHighRiskMerchant,
   hardRuleSignals,
+  payeeRuleMax,
+  PAYEE_RULE,
 };

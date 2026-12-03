@@ -591,7 +591,7 @@ describe('A-08 simulation generate / clear', () => {
     expect(txns).toHaveLength(30);
     expect(txns.every((t) => t.isSimulated === true && t.deviceId.startsWith('sim-'))).toBe(true);
     expect(txns.every((t) => users.some((u) => String(u._id) === String(t.userId)))).toBe(true);
-    expect(txns.every((t) => t.scoreBreakdown.length === 6 && /^TXN-\d{4}-\d{5}$/.test(t.publicId))).toBe(true);
+    expect(txns.every((t) => t.scoreBreakdown.length === 7 && /^TXN-\d{4}-\d{5}$/.test(t.publicId))).toBe(true);
     const flagged = txns.filter((t) => t.riskLevel !== 'LOW').length;
     expect(await FraudAlertModel.countDocuments({})).toBe(flagged);
     expect(await NotificationModel.countDocuments({ recipientRole: 'CUSTOMER' })).toBe(flagged);

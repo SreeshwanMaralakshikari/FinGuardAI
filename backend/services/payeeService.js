@@ -6,8 +6,9 @@
  *                          first payment of this customer to it, how long anyone has been paying it, how many
  *                          different customers paid it in the last 24 h (mule accounts collect from many victims),
  *                          how much it received in 24 h, and whether it is on the watchlist.
- *                          Step 1 ("shadow mode"): the signals are stored and shown to analysts but do NOT change the
- *                          fraud score yet. Step 2 adds them to the rule engine and the ML model.
+ *                          Step 1 stored them and showed them to analysts ("shadow mode"). Step 2 scores them: the
+ *                          payee rule (fraudDetectionService) and the watchlist hold (scoringService). Step 2b adds
+ *                          them to the ML model (v2).
  *   watchlist            — add (analyst, or automatically on confirmed fraud), remove (soft), list.
  *   getPayeeProfile      — the analyst's view of one payee: totals, distinct senders, risk mix, recent payments.
  *

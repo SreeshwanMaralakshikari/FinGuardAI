@@ -100,16 +100,16 @@ describe('A-09 transactionService', () => {
 
 // ── B-01: breakdown stored and returned ─────────────────────────────────────────────────────────────
 describe('B-01 scoreBreakdown is persisted and returned', () => {
-  it('submit response, stored document, history, detail and analyst detail all carry the six rules', async () => {
+  it('submit response, stored document, history, detail and analyst detail all carry the seven rules', async () => {
     const { agent } = await customer();
     const res = await post(agent, highRisk);
     const { scoreBreakdown, fraudScore } = res.body.data;
-    expect(scoreBreakdown.map((b) => b.rule)).toEqual(['velocity', 'amount', 'location', 'device', 'time', 'merchant']);
+    expect(scoreBreakdown.map((b) => b.rule)).toEqual(['velocity', 'amount', 'location', 'device', 'time', 'merchant', 'payee']);
     expect(scoreBreakdown.reduce((s, b) => s + b.points, 0)).toBe(fraudScore);
     expect(scoreBreakdown.find((b) => b.rule === 'merchant')).toMatchObject({ points: 35, max: 35 });
 
     const stored = await TransactionModel.findById(res.body.data.id).lean();
-    expect(stored.scoreBreakdown).toHaveLength(6);
+    expect(stored.scoreBreakdown).toHaveLength(7);
     expect(Object.keys(stored.scoreBreakdown[0]).sort()).toEqual(['label', 'max', 'points', 'rule']);
 
     const history = await agent.get('/customer-api/transactions');

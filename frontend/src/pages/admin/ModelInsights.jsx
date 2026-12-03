@@ -121,7 +121,7 @@ export default function ModelInsights() {
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <StatCard label="Scored by the model" value={share(data.engines.ML, scored)} hint={`${data.engines.ML} of ${scored} payments in ${data.windowDays} days`} />
                   <StatCard label="Same risk band as the rules" value={share(a.agree, a.total)} hint={`${a.agree} of ${a.total} model-scored payments`} />
-                  <StatCard label="Raised by the policy floor" value={data.floorRaised} hint="High-risk merchant, blacklisted device or high-value amount" />
+                  <StatCard label="Raised by the policy floor" value={data.floorRaised} hint="High-risk merchant, blacklisted device, high-value amount or watchlisted payee" />
                   <StatCard
                     label="Model holds confirmed as fraud"
                     value={share(data.outcomes.ML.confirmed, mlCases)}

@@ -25,6 +25,7 @@ const fraudAlertSchema = new Schema(
           'NEW_DEVICE',
           'UNUSUAL_HOUR',
           'HIGH_RISK_MERCHANT',
+          'PAYEE_RISK',        // TEJAS step 2: watchlisted payee, possible mule account, first large payment
           'COMPOSITE',         // multiple rules fired simultaneously
         ],
         message: 'Invalid alert type',

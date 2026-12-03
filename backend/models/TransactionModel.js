@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import {
   PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES,
-  SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES,
+  SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES, SCORE_RULES,
 } from '../utils/enums.js';
 
 const { Schema } = mongoose;
@@ -17,7 +17,7 @@ const locationSchema = new Schema(
 // B-01: one entry per scoring rule (see fraudDetectionService.breakdown)
 const scoreBreakdownSchema = new Schema(
   {
-    rule:   { type: String, enum: ['velocity', 'amount', 'location', 'device', 'time', 'merchant'], required: true },
+    rule:   { type: String, enum: [...SCORE_RULES], required: true },
     label:  { type: String, required: true },
     points: { type: Number, required: true, min: 0 },
     max:    { type: Number, required: true, min: 0 },
@@ -42,7 +42,8 @@ const scoringSchema = new Schema(
     engine:           { type: String, enum: [...SCORING_ENGINES], required: true },
     ruleScore:        { type: Number, min: 0, max: 100, required: true },  // the rule engine's score, for comparison
     mlScore:          { type: Number, min: 0, max: 100 },                  // the model's own score (engine ML)
-    ruleFloor:        { type: Boolean },                                   // true: a hard rule signal raised the ML score
+    ruleFloor:        { type: Boolean },                                   // true: a hard rule signal (or the payee watchlist hold) raised the ML score
+    watchlistHold:    { type: Boolean },                                   // TEJAS step 2: true when that raise came from the payee watchlist (held)
     mlLatencyMs:      { type: Number, min: 0 },                            // R4-04: ML round trip (absent when ML was not called)
     modelVersion:     { type: String, maxlength: 64 },
     fraudProbability: { type: Number, min: 0, max: 1 },
@@ -75,6 +76,7 @@ const payeeSchema = new Schema(
 
 // TEJAS D1: what the system knew about the payee at the moment of payment (services/payeeService.js), counted over
 // EARLIER payments only. Stored with the payment so an analyst later sees the picture the scoring saw.
+// TEJAS step 2: they feed the payee rule (fraudDetectionService payeeCheck) and the watchlist hold (scoringService).
 const payeeSignalsSchema = new Schema(
   {
     firstTimePayee:  { type: Boolean, required: true },           // this customer never paid this payee before

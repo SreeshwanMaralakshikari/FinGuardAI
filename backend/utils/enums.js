@@ -28,10 +28,16 @@ export const ML_FEATURE_KEYS = Object.freeze([
 export const ML_FALLBACK_REASONS = Object.freeze([
   'TIMEOUT', 'UNAVAILABLE', 'AUTH', 'CONTRACT', 'INVALID_RESPONSE', 'COOLDOWN', 'ERROR',
 ]);
-/** Phase 10: alert types an ML reason can map to (FraudAlert.alertType without COMPOSITE). */
+/**
+ * Phase 10: alert types an ML-scored payment can carry (FraudAlert.alertType without COMPOSITE).
+ * TEJAS step 2: PAYEE_RISK comes from the watchlist hold (scoringService), not from a model feature (v1 has none).
+ */
 export const ML_SIGNAL_TYPES = Object.freeze([
   'AMOUNT_ANOMALY', 'VELOCITY_BREACH', 'LOCATION_DEVIATION', 'NEW_DEVICE', 'UNUSUAL_HOUR', 'HIGH_RISK_MERCHANT',
+  'PAYEE_RISK',
 ]);
+/** B-01: the rules of the score breakdown, in breakdown order (TEJAS step 2 adds 'payee'; older payments have six). */
+export const SCORE_RULES = Object.freeze(['velocity', 'amount', 'location', 'device', 'time', 'merchant', 'payee']);
 /**
  * Every action createAuditLog may write (A-09). The AuditLog schema validates against this list, so a new
  * action MUST be added here (a test scans the source for createAuditLog calls and fails on a missing one).

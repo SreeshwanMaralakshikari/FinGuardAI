@@ -448,7 +448,10 @@ import { TABLE } from '../utils/common.js';
 import ScoreBreakdown from '../components/common/ScoreBreakdown.jsx';
 import AuditLogs from '../pages/admin/AuditLogs.jsx';
 
-const HEX = { 'sky-700': '#0369a1', 'amber-700': '#b45309', 'emerald-700': '#047857', 'fuchsia-700': '#a21caf', 'orange-700': '#c2410c', 'slate-700': '#334155' };
+const HEX = {
+  'sky-700': '#0369a1', 'amber-700': '#b45309', 'emerald-700': '#047857', 'fuchsia-700': '#a21caf', 'orange-700': '#c2410c',
+  'slate-700': '#334155', 'indigo-700': '#4338ca',
+};
 const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -456,7 +459,7 @@ const luminance = (hex) => {
 
 describe('R-07 score breakdown contrast', () => {
   it('every segment is text-on-accent (white in the light theme) on a shade with >= 4.5:1 contrast', () => {
-    const rows = ['velocity', 'amount', 'location', 'device', 'time', 'merchant'].map((rule) => ({ rule, label: rule, points: 5, max: 10 }));
+    const rows = ['velocity', 'amount', 'location', 'device', 'time', 'merchant', 'payee'].map((rule) => ({ rule, label: rule, points: 5, max: 10 }));
     const { container } = render(<ScoreBreakdown breakdown={rows} />);
     const used = new Set();
     for (const el of container.querySelectorAll('[class*="bg-"][class*="text-on-accent"]')) {
@@ -465,7 +468,7 @@ describe('R-07 score breakdown contrast', () => {
       expect(HEX[shade], `unknown shade ${shade}`).toBeDefined();
       expect(1.05 / (luminance(HEX[shade]) + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(used.size).toBe(6);
+    expect(used.size).toBe(7); // TEJAS step 2: the payee rule has its own colour (none repeated)
   });
 });
 

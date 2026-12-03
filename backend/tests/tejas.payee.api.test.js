@@ -1,5 +1,6 @@
-// tests/tejas.payee.api.test.js — TEJAS D1 (step 1): payees, payee signals (shadow mode), watchlist, payee profile.
-import { beforeAll, afterAll, beforeEach, describe, it, expect } from '@jest/globals';
+// tests/tejas.payee.api.test.js — TEJAS D1: payees, payee signals, watchlist, payee profile (step 1) and the payee
+// rule + watchlist hold in the real submit pipeline (step 2).
+import { beforeAll, afterAll, beforeEach, describe, it, expect, jest } from '@jest/globals';
 import { connectTestDB, disconnectTestDB, clearCollections } from './setup.js';
 import { seedUser, seedAnalyst, uniqueEmail } from './helpers/seedUser.js';
 import { seedTransaction } from './helpers/seedTransaction.js';
@@ -8,7 +9,11 @@ import { loginAgent } from './helpers/authAgent.js';
 import TransactionModel from '../models/TransactionModel.js';
 import PayeeWatchlistModel from '../models/PayeeWatchlistModel.js';
 import AuditLogModel from '../models/AuditLogModel.js';
+import FraudAlertModel from '../models/FraudAlertModel.js';
 import { backfillPayees } from '../seed/backfillPayees.js';
+import { setMlClientForTests } from '../services/scoringService.js';
+import { parsePrediction } from '../services/mlClient.js';
+import { mlAnswer } from './helpers/fakeMlService.js';
 
 beforeAll(connectTestDB);
 afterAll(disconnectTestDB);
@@ -58,7 +63,7 @@ async function closedCase(outcome, payment) {
   return { customer: c, analyst: a, caseId, transactionId: submitted.body.data.id };
 }
 
-describe('payee on submit (shadow mode)', () => {
+describe('payee on submit', () => {
   it('stores the UPI ID payee and signals; the customer sees only their own view', async () => {
     const c = await customer();
     const res = await pay(c.agent, txn({ payeeVpa: '  Mule.Collect01@YBL ' }));
@@ -106,13 +111,14 @@ describe('payee on submit (shadow mode)', () => {
     expect(again.body.data.payeeSignals.firstTimePayee).toBe(false);
   });
 
-  it('does not change the fraud score yet (step 1 is shadow mode)', async () => {
+  it('a UPI ID with nothing risky about it scores exactly like a merchant payee (payee rule 0 points)', async () => {
     const a = await customer('s1');
     const b = await customer('s2');
     const plain = await pay(a.agent, highRisk());
     const withVpa = await pay(b.agent, highRisk({ payeeVpa: MULE }));
     expect(withVpa.body.data.fraudScore).toBe(plain.body.data.fraudScore);
     expect(withVpa.body.data.riskLevel).toBe(plain.body.data.riskLevel);
+    expect(withVpa.body.data.scoreBreakdown.find((r) => r.rule === 'payee')).toMatchObject({ points: 0, max: 60 });
   });
 
   it('rejects a malformed UPI ID with 422 and stores nothing', async () => {
@@ -196,14 +202,105 @@ describe('analyst watchlist', () => {
     expect(await PayeeWatchlistModel.countDocuments({})).toBe(0);
   });
 
-  it('a watchlisted payee is flagged on the next payment (score unchanged in step 1)', async () => {
+  it('a watchlisted payee is flagged on the next payment and the payment is held (step 2)', async () => {
     const { agent } = await analyst();
     const c = await customer();
     const before = await pay(c.agent, txn({ payeeVpa: MULE, merchantName: 'Friend' }));
+    expect(before.body.data).toMatchObject({ riskLevel: 'LOW', status: 'APPROVED' });
     await agent.post('/analyst-api/payees/watchlist').send({ vpa: MULE });
     const after = await pay(c.agent, txn({ payeeVpa: MULE, merchantName: 'Friend' }));
     expect(after.body.data.payeeSignals).toEqual({ firstTimePayee: false, watchlisted: true });
-    expect(after.body.data.fraudScore).toBe(before.body.data.fraudScore);
+    expect(after.body.data).toMatchObject({ fraudScore: 50, riskLevel: 'HIGH', status: 'HELD', recommendedAction: 'HOLD' });
+  });
+});
+
+describe('step 2: payee signals in the score', () => {
+  const WATCH_REASON = 'This payee is on the fraud watchlist (linked to reported fraud)';
+  const MULE_REASON = 'This UPI ID is new and is receiving money from many different people, a pattern seen in mule accounts';
+  const listMule = async () => (await analyst()).agent.post('/analyst-api/payees/watchlist').send({ vpa: MULE });
+
+  it('watchlisted UPI ID (rule engine): HELD, PAYEE_RISK alert, the customer sees the watchlist reason', async () => {
+    await listMule();
+    const c = await customer();
+    const res = await pay(c.agent, txn({ payeeVpa: MULE }));
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ fraudScore: 50, riskLevel: 'HIGH', status: 'HELD', reasons: [WATCH_REASON] });
+    expect(res.body.data.scoreBreakdown.find((r) => r.rule === 'payee')).toEqual({ rule: 'payee', label: 'Payee risk', points: 50, max: 60 });
+    const alert = await FraudAlertModel.findById(res.body.data.fraudAlert.id).lean();
+    expect(alert).toMatchObject({ alertType: 'PAYEE_RISK', riskLevel: 'HIGH', fraudScore: 50, status: 'OPEN' });
+
+    const { agent } = await analyst();
+    const flagged = await agent.get('/analyst-api/flagged-transactions');
+    expect(flagged.body.data.map((t) => String(t._id ?? t.id))).toContain(String(res.body.data.id)); // reaches the analyst queue
+  });
+
+  it('a removed watchlist entry no longer holds payments', async () => {
+    const id = (await listMule()).body.data.id;
+    await (await analyst()).agent.delete(`/analyst-api/payees/watchlist/${id}`).send({ note: 'false report' });
+    const c = await customer();
+    expect((await pay(c.agent, txn({ payeeVpa: MULE }))).body.data).toMatchObject({ riskLevel: 'LOW', status: 'APPROVED' });
+  });
+
+  it('watchlisted UPI ID with the ML model on: the model\'s LOW is raised to HIGH (hold floor)', async () => {
+    const predict = jest.fn(async () => parsePrediction(mlAnswer({ fraudScore: 3, reasons: [], reasonFeatures: [] })));
+    setMlClientForTests({ predict, wakeUp: jest.fn(), wakeUpIfIdle: jest.fn(), status: jest.fn() });
+    try {
+      await listMule();
+      const c = await customer();
+      const res = await pay(c.agent, txn({ payeeVpa: MULE }));
+      expect(predict).toHaveBeenCalledTimes(1);
+      expect(res.body.data).toMatchObject({ fraudScore: 50, riskLevel: 'HIGH', status: 'HELD', reasons: [WATCH_REASON] });
+      expect(res.body.data.scoring).toMatchObject({ engine: 'ML', mlScore: 3, ruleScore: 50, ruleFloor: true, watchlistHold: true });
+      const stored = await TransactionModel.findById(res.body.data.id).lean();
+      expect(stored.scoring.signals).toEqual(['PAYEE_RISK']);
+      expect((await FraudAlertModel.findById(res.body.data.fraudAlert.id).lean())).toMatchObject({ alertType: 'PAYEE_RISK', scoringEngine: 'ML' });
+    } finally {
+      setMlClientForTests(undefined);
+    }
+  });
+
+  it('possible mule: the 4th different customer paying a new UPI ID gets a MEDIUM alert without other people\'s numbers', async () => {
+    for (const p of ['m1', 'm2', 'm3']) {
+      const c = await customer(p);
+      expect((await pay(c.agent, txn({ payeeVpa: MULE, amount: 400 }))).body.data.riskLevel).toBe('LOW');
+    }
+    const fourth = await customer('m4');
+    const res = await pay(fourth.agent, txn({ payeeVpa: MULE, amount: 400 }));
+    expect(res.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'APPROVED', reasons: [MULE_REASON] });
+    expect((await FraudAlertModel.findById(res.body.data.fraudAlert.id).lean()).alertType).toBe('PAYEE_RISK');
+    expect(JSON.stringify(res.body.data)).not.toMatch(/sendersLast24h|inflowLast24h/); // the customer view stays minimal
+    expect((await TransactionModel.findById(res.body.data.id).lean()).payeeSignals).toMatchObject({ sendersLast24h: 3, payeeAgeDays: 0 });
+  });
+
+  it('first payment to a UPI ID, more than 3× the usual amount → MEDIUM (amount + payee); the same to a shop stays LOW+amount only', async () => {
+    const c = await customer('fl');
+    for (let i = 0; i < 2; i += 1) expect((await pay(c.agent, txn({ amount: 1000 }))).body.data.riskLevel).toBe('LOW'); // avg ₹1,000
+    const toPerson = await pay(c.agent, txn({ amount: 3500, payeeVpa: 'new.friend77@okaxis', merchantName: 'New Friend' }));
+    expect(toPerson.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'APPROVED' });
+    expect(toPerson.body.data.reasons).toContain('First payment to this UPI ID, and the amount ₹3,500 is much larger than this customer usually pays');
+    expect((await FraudAlertModel.findById(toPerson.body.data.fraudAlert.id).lean()).alertType).toBe('COMPOSITE'); // amount + payee
+
+    const toShop = await pay(c.agent, txn({ amount: 3500, merchantName: 'Brand New Shop' }));
+    expect(toShop.body.data).toMatchObject({ fraudScore: 15, riskLevel: 'LOW' });
+  });
+
+  it('R-05 replay: a held watchlisted payment whose alert insert failed gets a PAYEE_RISK alert on the retry', async () => {
+    await listMule();
+    const c = await customer('rp');
+    const spy = jest.spyOn(FraudAlertModel, 'create')
+      .mockRejectedValueOnce(new Error('insert failed'))
+      .mockRejectedValueOnce(new Error('insert failed again'));
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const send = () => c.agent.post('/customer-api/transactions').set('Idempotency-Key', 'payee-hold-replay-1').send(txn({ payeeVpa: MULE }));
+    const first = await send();
+    spy.mockRestore();
+    quiet.mockRestore();
+    expect(first.body.data).toMatchObject({ status: 'HELD', fraudAlert: null });
+
+    const again = await send();
+    expect(again.status).toBe(200);
+    expect(again.body.data.fraudAlert).not.toBeNull();
+    expect((await FraudAlertModel.findById(again.body.data.fraudAlert.id).lean()).alertType).toBe('PAYEE_RISK');
   });
 });
 

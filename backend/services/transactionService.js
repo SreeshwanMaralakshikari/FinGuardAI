@@ -103,6 +103,7 @@ export const plainScoring = (scoring) => {
   const out = { engine: scoring.engine, ruleScore: scoring.ruleScore };
   if (scoring.mlScore !== undefined) out.mlScore = scoring.mlScore;
   if (scoring.ruleFloor) out.ruleFloor = true;
+  if (scoring.watchlistHold) out.watchlistHold = true; // TEJAS step 2
   if (scoring.mlLatencyMs !== undefined) out.mlLatencyMs = scoring.mlLatencyMs;
   if (scoring.modelVersion !== undefined) out.modelVersion = scoring.modelVersion;
   if (scoring.fraudProbability !== undefined) out.fraudProbability = scoring.fraudProbability;
@@ -144,7 +145,7 @@ export const buildTransactionResponse = (txn, alert) => ({
 /** C-01: the transaction this user already stored under `idempotencyKey`, with its alert. */
 const RULE_ALERT_TYPES = {
   velocity: 'VELOCITY_BREACH', amount: 'AMOUNT_ANOMALY', location: 'LOCATION_DEVIATION',
-  device: 'NEW_DEVICE', time: 'UNUSUAL_HOUR', merchant: 'HIGH_RISK_MERCHANT',
+  device: 'NEW_DEVICE', time: 'UNUSUAL_HOUR', merchant: 'HIGH_RISK_MERCHANT', payee: 'PAYEE_RISK',
 };
 
 const findReplay = async (userId, idempotencyKey) => {
@@ -241,8 +242,9 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
     // C-08: an unknown device id of a user who already used the maximum number of devices is scored as usual
     // (it is "unrecognised" to the behaviour profile) but never gets a DeviceReputation document.
     const deviceCapped = await bestEffort('device cap check', () => isDeviceCapReached(userId, deviceId, Boolean(deviceReputation)));
-    // TEJAS D1 (step 1, shadow mode): payee signals are stored with the payment and shown to analysts; they do not
-    // change the score yet. Best effort: a failing lookup leaves them out instead of failing the payment.
+    // TEJAS D1: payee signals are stored with the payment, shown to analysts and (step 2) scored by the payee rule and
+    // the watchlist hold. Best effort: a failing lookup leaves them out (the payee rule then adds 0 points) instead of
+    // failing the payment.
     const payeeSignals = await computePayeeSignals({ userId, payeeKey: payee.key, now }).catch((err) => {
       console.error('[transactionService] payee signals lookup failed; the payment is scored without them:', err.message);
       return null;
@@ -261,6 +263,7 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
       location,
       deviceId,
       userId,
+      payee,                        // TEJAS step 2: the payee rule needs to know whether it is a UPI ID
       timestamp: new Date(),
     };
 
@@ -274,6 +277,7 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
       behaviorProfile: profileForCheck,
       deviceReputation,
       thresholds,
+      payeeSignals,                 // TEJAS step 2
       requestId: scoringRequestId,
     });
     const { fraudScore, riskLevel, reasons, recommendedAction, estimatedLoss, signals, breakdown, scoring } = fraud;

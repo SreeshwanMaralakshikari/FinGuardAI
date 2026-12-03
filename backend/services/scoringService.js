@@ -18,10 +18,17 @@
  *      customer's own phone 2/100). Measured on the test set (ml-service/training/evaluate_floor.py): HIGH
  *      results unchanged (precision 0.912, 47 false alarms); MEDIUM alerts rise from 0.56 % to 2.63 % of
  *      payments. An uncapped floor raised HIGH false alarms to 269, so it was rejected.
+ *   5. Watchlist hold (TEJAS step 2): a payee on the watchlist is the one hard signal WITHOUT the cap. Model v1 knows
+ *      nothing about payees, and fraud to this payee was confirmed in a case or reported by an analyst, so the ML score
+ *      is raised to the full rule score (at least HIGH: the payee rule gives a watchlisted payee at least the HIGH
+ *      band). The payment is held (blocked when the rules rate it CRITICAL) and reaches the analyst queue
+ *      (scoring.watchlistHold = true next to ruleFloor). It is rare by construction (only confirmed or reported payees), so it cannot
+ *      flood the queue the way the uncapped floor above did. Its reason is always named first, even when the model
+ *      alone already rated the payment higher.
  *
  *   Returned object = checkFraud's result shape ({ fraudScore, riskLevel, reasons, recommendedAction,
  *   estimatedLoss, signals, breakdown, rawScore }) plus `scoring`, stored on the Transaction:
- *     { engine: 'ML'|'RULES', ruleScore, mlScore?, ruleFloor?, mlLatencyMs?, modelVersion?, fraudProbability?,
+ *     { engine: 'ML'|'RULES', ruleScore, mlScore?, ruleFloor?, watchlistHold?, mlLatencyMs?, modelVersion?, fraudProbability?,
  *       fallbackReason?, signals?, shapBaseValue?, shapValues?: [{ feature, label, value, shap }] }
  */
 import { checkFraud, decisionForScore, resolveThresholds, hardRuleSignals } from './fraudDetectionService.js';
@@ -68,13 +75,19 @@ export const signalsForMlAlert = (prediction, ruleSignals) => {
 };
 
 /**
- * Rule floor (alert only): the raised score, or null when the floor does not apply.
+ * Rule floor: the raised score, or null when the floor does not apply.
  * @param {number} mlScore
  * @param {number} ruleScore
  * @param {boolean} hard   a hard rule signal fired (hardRuleSignals)
  * @param {{ mediumMin: number, highMin: number }} bands  the effective admin bands
+ * @param {boolean} [hold] a hard signal with `hold` fired (watchlisted payee): the floor is the full rule score and at
+ *                         least the HIGH band, instead of alert-only (capped just below HIGH)
  */
-export const applyRuleFloor = (mlScore, ruleScore, hard, { mediumMin, highMin }) => {
+export const applyRuleFloor = (mlScore, ruleScore, hard, { mediumMin, highMin }, hold = false) => {
+  if (hold) {
+    const floor = Math.max(ruleScore, highMin);
+    return floor > mlScore ? floor : null;
+  }
   if (!hard || ruleScore < mediumMin) return null;
   const floor = Math.min(ruleScore, highMin - 1);
   return floor > mlScore ? floor : null;
@@ -91,17 +104,18 @@ const describeContributions = (contributions) => contributions.map(({ feature, v
 /**
  * Score one payment.
  * @param {object} args
- * @param {object} args.transaction       { amount, merchantName, merchantCategory, paymentMethod, location, deviceId, userId, timestamp }
+ * @param {object} args.transaction       { amount, merchantName, merchantCategory, paymentMethod, location, deviceId, userId, payee, timestamp }
  * @param {object|null} args.behaviorProfile  lean profile WITH live transactionVelocity (as built in transactionService)
  * @param {object|null} args.deviceReputation
  * @param {object|null} args.thresholds   SystemConfig (lean) or null
+ * @param {object|null} [args.payeeSignals] TEJAS D1 payee signals (services/payeeService.js); null = unknown
  * @param {string} [args.requestId]       forwarded to the ML service logs
  * @param {object|null} [args.mlClient]   defaults to the shared client; null forces the rules
  */
 export const scoreTransaction = async ({
-  transaction, behaviorProfile, deviceReputation, thresholds, requestId, mlClient = getMlClient(),
+  transaction, behaviorProfile, deviceReputation, thresholds, payeeSignals = null, requestId, mlClient = getMlClient(),
 }) => {
-  const rules = checkFraud({ transaction, behaviorProfile, deviceReputation, thresholds });
+  const rules = checkFraud({ transaction, behaviorProfile, deviceReputation, thresholds, payeeSignals });
   const ruleScoring = { engine: 'RULES', ruleScore: rules.fraudScore };
   if (!mlClient) return { ...rules, scoring: ruleScoring };
 
@@ -130,8 +144,9 @@ export const scoreTransaction = async ({
   const mlLatencyMs = elapsed();
 
   const mlScore = prediction.fraudScore;
-  const hard = hardRuleSignals({ transaction, deviceReputation, thresholds });
-  const floored = applyRuleFloor(mlScore, rules.fraudScore, hard.length > 0, effective.scoreThresholds);
+  const hard = hardRuleSignals({ transaction, deviceReputation, thresholds, payeeSignals });
+  const policy = hard.filter((h) => h.hold);   // findings the model cannot see (watchlisted payee)
+  const floored = applyRuleFloor(mlScore, rules.fraudScore, hard.length > 0, effective.scoreThresholds, policy.length > 0);
   const fraudScore = floored ?? mlScore;
   const { riskLevel, recommendedAction, estimatedLoss } =
     decisionForScore(fraudScore, transaction.amount, effective.scoreThresholds);
@@ -151,6 +166,12 @@ export const scoreTransaction = async ({
   } else if (riskLevel !== 'LOW') {
     reasons = prediction.reasons.length > 0 ? [...prediction.reasons] : [GENERIC_ML_REASON];
     signals = signalsForMlAlert(prediction, rules.signals);
+    if (policy.length > 0) {
+      // the model already rated it higher than the floor: still name the watchlist first (no generic sentence)
+      const modelReasons = prediction.reasons.length > 0 ? prediction.reasons : [];
+      reasons = [...new Set([...policy.map((h) => h.reason), ...modelReasons])];
+      signals = [...new Set([...policy.map((h) => h.type), ...signals])];
+    }
   } else {
     signals = signalsFromReasonFeatures(prediction.reasonFeatures);
   }
@@ -170,6 +191,7 @@ export const scoreTransaction = async ({
       mlScore,                                         // the model's own score (fraudScore differs only with the floor)
       mlLatencyMs,                                     // R4-04: round trip to the ML service
       ...(floored !== null ? { ruleFloor: true } : {}),
+      ...(floored !== null && policy.length > 0 ? { watchlistHold: true } : {}), // TEJAS step 2: the floor was the watchlist
       modelVersion: prediction.modelVersion,
       fraudProbability: prediction.fraudProbability,
       signals,

@@ -47,7 +47,10 @@ export const payeeLabel = (transaction) => transaction?.payee?.vpa || transactio
 /** Human text for a payee key ("vpa:a@b" → "a@b", "merchant:x" → "x"). */
 export const labelFromKey = (key) => String(key ?? '').replace(/^(vpa|merchant):/, '');
 
-/** From this many distinct senders in 24 h a payee is highlighted (shown only; the score is unchanged in step 1). */
+/**
+ * From this many distinct senders in 24 h a payee is highlighted. Same number as the backend mule rule
+ * (PAYEE_RULE.muleMinSenders), which also needs a UPI ID first paid at most 7 days ago before it adds points.
+ */
 export const MANY_SENDERS = 3;
 
 /** The chips that describe the payee, most serious first. */

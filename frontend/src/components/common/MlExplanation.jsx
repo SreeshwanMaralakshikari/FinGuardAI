@@ -11,6 +11,8 @@
  *   D-1 rule floor: when `scoring.ruleFloor` is true, a note says the model's own score (scoring.mlScore) was
  *   raised because the rule engine found a policy signal (high-risk merchant, blacklisted device, high-value
  *   amount). The bars still explain the MODEL's score, which is what SHAP values describe.
+ *   TEJAS step 2: with `scoring.watchlistHold` the raise came from the payee watchlist, which holds the payment
+ *   (the model v1 knows nothing about payees), so the note says that instead.
  */
 import { useState } from 'react';
 
@@ -18,9 +20,13 @@ const TOP = 6;           // factors shown before "Show all"
 const MIN_VISIBLE = 0.005; // smaller pushes are noise at this resolution
 
 /** D-1: why the final score is higher than the model's own score. */
-const floorText = (scoring) => 'The rule engine found a policy signal (a high-risk merchant category, a blacklisted device or an amount above the high-value limit), so this payment raised an alert'
+const floorText = (scoring) => (scoring.watchlistHold
+  ? 'The payee is on the fraud watchlist, so the payment was held or blocked on the rule engine\'s score'
+    + `${Number.isFinite(scoring.mlScore) ? ` although the model alone gave ${scoring.mlScore}/100` : ''}.`
+    + ' The model does not know about payees yet.'
+  : 'The rule engine found a policy signal (a high-risk merchant category, a blacklisted device or an amount above the high-value limit), so this payment raised an alert'
   + `${Number.isFinite(scoring.mlScore) ? ` although the model alone gave ${scoring.mlScore}/100` : ''}.`
-  + ' A policy signal raises the payment to at least MEDIUM; only the model can hold or block a payment.';
+  + ' A policy signal raises the payment to at least MEDIUM; only the model can hold or block a payment.');
 
 const signed = (v) => (Math.abs(v) < MIN_VISIBLE ? '0.00' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`);
 const direction = (v) => {

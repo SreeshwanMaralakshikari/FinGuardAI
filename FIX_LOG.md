@@ -3,6 +3,43 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS D1, step 2a: payee signals in the fraud score (3 Dec 2026)
+
+The payee signals from step 1 now score. Step 2b (generator scenarios, the Python rule copy, model v2 next to v1) follows.
+
+- **Seventh rule, "Payee risk"** (`fraudDetectionService.js`, `PAYEE_RULE`, cap 60). All values in one frozen object,
+  to be re-measured in step 2b:
+  - payee on the **watchlist**: +50, or the admin's HIGH band if that is higher, so it alone is always HIGH (held);
+  - **possible mule**: a UPI ID first paid at most 7 days ago, paid by at least 3 different customers in 24 h: +25 (MEDIUM);
+  - **first payment to a UPI ID, more than 3× the customer's average** (customers with a history only): +10. With the
+    amount rule (+15) this is MEDIUM, the basis of the D2 scam check.
+  - Mule and first-payment points need a UPI ID: a shop is normally paid by many people, and a big purchase at a new
+    shop is ordinary. A first version also scored merchant payees and customers without a history; the test audit
+    showed that it duplicated the high-value rule and turned every HIGH casino payment of the demo generator into
+    CRITICAL (no HIGH band left), so it was narrowed before release.
+  - Unknown signals (lookup failed) add 0 points.
+- **Watchlist hold with the ML model on** (`scoringService.js`): model v1 knows nothing about payees, so a watchlisted
+  payee is a hard policy signal **without** the cap below HIGH: the ML score is raised to the rule score (at least
+  HIGH). The payment is held (blocked when the rules say CRITICAL) and reaches the analyst queue. Stored as
+  `scoring.ruleFloor` + new `scoring.watchlistHold`. Its reason is always named first, even when the model alone
+  already scored higher. Mule and first-payment signals are not holds: with ML on, the model decides them until v2.
+- **Privacy:** customers see the reasons, so they never contain other customers' numbers ("receiving money from many
+  different people", not "6 senders, ₹38,000").
+- New alert type **`PAYEE_RISK`** (FraudAlert, ML signal list, the alert recreated on an idempotent retry); breakdown
+  rule list `SCORE_RULES` in `utils/enums.js`. Payments scored before this keep their six-row breakdown. No migration.
+- Frontend: a 7th breakdown colour (indigo-700, ≥ 4.5:1); the ML note and the scoring pipeline name the watchlist hold
+  ("held or blocked on the rule engine's score"); "Seven warning-sign rules"; the customer warning no longer says
+  "confirmed fraud cases" (the watchlist also holds analyst reports); Model Card, Model Insights hint and landing text
+  updated. The browser check found the old floor note ("only the model can hold or block") on a watchlist hold, which
+  is how `watchlistHold` came about.
+- Tests: `tests/tejas.payeeScoring.units.test.js` (30, no database); `tests/tejas.payee.api.test.js` +6 (database:
+  rules and ML hold, removed entry, mule, first payment, R-05 replay) and its two step-1 "shadow mode" tests rewritten;
+  the six-rule assertions in five suites now expect seven. Frontend `tejas.payee.test.jsx` +4, contrast test 7 colours.
+- Checked in the Claude workspace: backend lint and every database-free suite (no new failure vs. the baseline; the
+  rule engine keeps 100 % lines, 91 % branches), frontend lint, 658/658 with coverage, production build, and a real
+  browser (production build, mocked API): Submit result, history detail and analyst investigation at 1280/375 px in
+  both themes, 12 screens, 0 axe violations, no overflow, no page errors.
+
 ## TEJAS D1, step 1: payees and the payee watchlist (14 Nov 2026)
 
 Who receives the money, so that mule accounts (one payee collecting from many victims) become visible. **Shadow mode:**

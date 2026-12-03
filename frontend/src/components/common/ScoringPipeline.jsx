@@ -37,14 +37,18 @@ export default function ScoringPipeline({ result }) {
   } else {
     ml = { value: 'Off', detail: 'The rule engine scored this payment.' };
   }
-  const decided = s?.engine === 'ML' ? (s.ruleFloor ? 'Model, raised by the policy floor' : 'Model') : 'Rule engine';
+  let decided = 'Rule engine';
+  if (s?.engine === 'ML') {
+    if (s.watchlistHold) decided = 'Model, raised by the payee watchlist';
+    else decided = s.ruleFloor ? 'Model, raised by the policy floor' : 'Model';
+  }
 
   return (
     <section aria-label="How this payment was scored" data-testid="scoring-pipeline">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">How it was scored</p>
       <div className="relative overflow-hidden rounded-xl">
         <ol className="flex flex-col gap-2 sm:flex-row">
-          <Step title="1. Rule engine" value={`${ruleScore}/100`} detail="Six warning-sign rules" />
+          <Step title="1. Rule engine" value={`${ruleScore}/100`} detail="Seven warning-sign rules" />
           <Step title="2. ML model" value={ml.value} detail={ml.detail} />
           <Step
             title="3. Decision"

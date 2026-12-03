@@ -35,7 +35,7 @@ describe('checkFraud — result shape', () => {
     const r = run();
     expect(r).toMatchObject({ fraudScore: 0, riskLevel: 'LOW', reasons: [], recommendedAction: 'APPROVE', estimatedLoss: 0, signals: [], rawScore: 0 });
     expect(Object.keys(r).sort()).toEqual(['breakdown', 'estimatedLoss', 'fraudScore', 'rawScore', 'reasons', 'recommendedAction', 'riskLevel', 'signals']);
-    expect(r.breakdown).toHaveLength(6);
+    expect(r.breakdown).toHaveLength(7); // six rules + the TEJAS payee rule
   });
 });
 
