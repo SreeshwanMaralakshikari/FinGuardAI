@@ -3,6 +3,49 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS D5, step 2b-1: model v2 (challenger) with payee signals — ML service only (3 Dec 2026)
+
+Model v2 learns from who receives the money. It runs **next to** v1 and decides nothing; the backend starts
+sending payee signals in step 2b-2. No backend or frontend change in this step.
+
+- **Generator** (`training/generate_data.py`): every payment gets a payee (shops by merchant name or their UPI
+  QR, friends' UPI IDs, new people, mule and scam UPI IDs) and the five signals the backend computes
+  (`payeeService.computePayeeSignals`: first payment to the payee, payee age, different senders in 24 h, UPI ID
+  or merchant, watchlisted). The watchlist follows confirmed reports; wrong entries (a shop's QR, an honest
+  person in a wrongly confirmed dispute) are removed after a review, as in the app. The payee draws come from a
+  **separate random stream**: every v1 column of every row is unchanged (two fingerprints pinned in a test), and
+  retraining v1 on the new data reproduces `model/fraud_model.json` byte for byte.
+  - Two first versions of the payee world were corrected before training on the evidence of the data itself:
+    honest UPI IDs stayed listed forever (3.3 % of honest payments went to a "watchlisted" payee), and mule
+    UPI IDs were spread over too many weeks to ever collect from three victims in a day.
+- **Contract** (`app/features.py`): a `FeatureSet` class; `V1` is the unchanged 15-key contract (all old names
+  still mean v1), `V2` = v1 + `firstTimePayee`, `payeeAgeDays`, `sendersLast24h`, `payeeIsVpa`,
+  `payeeWatchlisted`. Payee reason sentences never contain other customers' numbers.
+- **Training** (`train.py --feature-set v2`): same split, seed and settings; monotonic: first payment, younger
+  payee, more senders, watchlisted never lower the risk. → `model/fraud_model_v2.json` (`fg-xgb-2.0.0`),
+  `model_meta_v2.json`, `reports/metrics_v2.json`, `shap_summary_v2.png`.
+- **Rule copy** (`rule_engine.py`): the step 2a payee rule, same numbers as the backend's `PAYEE_RULE` (a test
+  table mirrors the backend's). `evaluate_floor.py` gained the watchlist hold (`apply_app_decision`) and stays
+  the historical v1 measurement (its report reproduces exactly).
+- **New `training/compare_models.py`** → `reports/model_comparison.json`: rules (6 / 7), v1, v2, the app's
+  decision today and with v2; the payee rule's three parts and a threshold sensitivity table.
+- **Serving** (`model.py`, `server.py`, `config.py`): v2 is loaded next to v1 (`ML_CHALLENGER=off` or no v2
+  files → v1 only). A payload with all five payee signals is scored by v1 exactly as before plus v2 in an extra
+  `challenger` block; partial payee data is a 422; `/health` adds `challengerVersion`, `/contract` the v2
+  contract. Today's backend sends v1 payloads and only reads known fields, so nothing changes for it.
+  Measured: +3 MB memory (190 MB of Render's 512 MB), +0.9 ms per request with payee data.
+- **Results** (test set, 713 fraud): v2 PR-AUC 0.768 → **0.798**; at HIGH precision 0.912 → 0.915, recall
+  0.682 → **0.710**, false alarms 47 → 47; scam payments caught 2.4 % → **19.5 %**, SIM swap 87 % → 93 %,
+  mule cash-out 43 % → 47 %. Payee rule parts (all payments): watchlist 24.6 % fraud, possible mule 13.1 %,
+  first large payment to a UPI ID 7.8 % (base rate 0.65 %). The numbers were not changed.
+- **Finding for step 2a's watchlist hold:** in this simulation the hold adds 35 HIGH false alarms (47 → 82) and
+  catches almost nothing extra; most payments to a listed payee here are honest. It depends on how often a
+  listed mule is still paid by new victims, which simulated data cannot settle. v2 gives the watchlist no
+  weight (too few examples). To be decided with live Model Insights data (step 2b-2).
+- Tests: `tests/test_challenger.py` (52) — feature sets, challenger model (SHAP additivity, payee monotonicity,
+  one payee fact alone never alerts), API (v1 answer unchanged, challenger block, 422, switched off), generator
+  (v1 fingerprints, backend signal definitions, watchlist), payee rule port, app decision. 158/158 + ruff.
+
 ## TEJAS D1, step 2a: payee signals in the fraud score (3 Dec 2026)
 
 The payee signals from step 1 now score. Step 2b (generator scenarios, the Python rule copy, model v2 next to v1) follows.

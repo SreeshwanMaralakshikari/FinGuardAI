@@ -1,0 +1,826 @@
+{
+  "dataset": {
+    "file": "synthetic_transactions.csv",
+    "payments": 769782,
+    "testPayments": 113574,
+    "testFraud": 713
+  },
+  "engines": {
+    "rules6": {
+      "rocAuc": 0.8429,
+      "prAuc": 0.3266,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 543,
+        "fp": 9375,
+        "fn": 170,
+        "tn": 103486,
+        "precision": 0.0547,
+        "recall": 0.7616,
+        "f1": 0.1022,
+        "falsePositiveRate": 0.08307,
+        "flaggedShare": 0.08733
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 251,
+        "fp": 241,
+        "fn": 462,
+        "tn": 112620,
+        "precision": 0.5102,
+        "recall": 0.352,
+        "f1": 0.4166,
+        "falsePositiveRate": 0.00214,
+        "flaggedShare": 0.00433
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 80,
+        "fp": 12,
+        "fn": 633,
+        "tn": 112849,
+        "precision": 0.8696,
+        "recall": 0.1122,
+        "f1": 0.1988,
+        "falsePositiveRate": 0.00011,
+        "flaggedShare": 0.00081
+      }
+    },
+    "rules7": {
+      "rocAuc": 0.8453,
+      "prAuc": 0.3541,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 555,
+        "fp": 9884,
+        "fn": 158,
+        "tn": 102977,
+        "precision": 0.0532,
+        "recall": 0.7784,
+        "f1": 0.0995,
+        "falsePositiveRate": 0.08758,
+        "flaggedShare": 0.09191
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 295,
+        "fp": 413,
+        "fn": 418,
+        "tn": 112448,
+        "precision": 0.4167,
+        "recall": 0.4137,
+        "f1": 0.4152,
+        "falsePositiveRate": 0.00366,
+        "flaggedShare": 0.00623
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 102,
+        "fp": 20,
+        "fn": 611,
+        "tn": 112841,
+        "precision": 0.8361,
+        "recall": 0.1431,
+        "f1": 0.2443,
+        "falsePositiveRate": 0.00018,
+        "flaggedShare": 0.00107
+      }
+    },
+    "v1": {
+      "rocAuc": 0.9328,
+      "prAuc": 0.7682,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 516,
+        "fp": 116,
+        "fn": 197,
+        "tn": 112745,
+        "precision": 0.8165,
+        "recall": 0.7237,
+        "f1": 0.7673,
+        "falsePositiveRate": 0.00103,
+        "flaggedShare": 0.00556
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 486,
+        "fp": 47,
+        "fn": 227,
+        "tn": 112814,
+        "precision": 0.9118,
+        "recall": 0.6816,
+        "f1": 0.7801,
+        "falsePositiveRate": 0.00042,
+        "flaggedShare": 0.00469
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 455,
+        "fp": 27,
+        "fn": 258,
+        "tn": 112834,
+        "precision": 0.944,
+        "recall": 0.6381,
+        "f1": 0.7615,
+        "falsePositiveRate": 0.00024,
+        "flaggedShare": 0.00424
+      }
+    },
+    "v2": {
+      "rocAuc": 0.9386,
+      "prAuc": 0.7976,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 538,
+        "fp": 102,
+        "fn": 175,
+        "tn": 112759,
+        "precision": 0.8406,
+        "recall": 0.7546,
+        "f1": 0.7953,
+        "falsePositiveRate": 0.0009,
+        "flaggedShare": 0.00564
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 506,
+        "fp": 47,
+        "fn": 207,
+        "tn": 112814,
+        "precision": 0.915,
+        "recall": 0.7097,
+        "f1": 0.7994,
+        "falsePositiveRate": 0.00042,
+        "flaggedShare": 0.00487
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 467,
+        "fp": 20,
+        "fn": 246,
+        "tn": 112841,
+        "precision": 0.9589,
+        "recall": 0.655,
+        "f1": 0.7783,
+        "falsePositiveRate": 0.00018,
+        "flaggedShare": 0.00429
+      }
+    },
+    "appToday": {
+      "rocAuc": 0.931,
+      "prAuc": 0.7158,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 544,
+        "fp": 2482,
+        "fn": 169,
+        "tn": 110379,
+        "precision": 0.1798,
+        "recall": 0.763,
+        "f1": 0.291,
+        "falsePositiveRate": 0.02199,
+        "flaggedShare": 0.02664
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 488,
+        "fp": 82,
+        "fn": 225,
+        "tn": 112779,
+        "precision": 0.8561,
+        "recall": 0.6844,
+        "f1": 0.7607,
+        "falsePositiveRate": 0.00073,
+        "flaggedShare": 0.00502
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 456,
+        "fp": 31,
+        "fn": 257,
+        "tn": 112830,
+        "precision": 0.9363,
+        "recall": 0.6396,
+        "f1": 0.76,
+        "falsePositiveRate": 0.00027,
+        "flaggedShare": 0.00429
+      }
+    },
+    "appWithV2": {
+      "rocAuc": 0.9367,
+      "prAuc": 0.7389,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 560,
+        "fp": 2466,
+        "fn": 153,
+        "tn": 110395,
+        "precision": 0.1851,
+        "recall": 0.7854,
+        "f1": 0.2995,
+        "falsePositiveRate": 0.02185,
+        "flaggedShare": 0.02664
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 507,
+        "fp": 82,
+        "fn": 206,
+        "tn": 112779,
+        "precision": 0.8608,
+        "recall": 0.7111,
+        "f1": 0.7788,
+        "falsePositiveRate": 0.00073,
+        "flaggedShare": 0.00519
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 468,
+        "fp": 24,
+        "fn": 245,
+        "tn": 112837,
+        "precision": 0.9512,
+        "recall": 0.6564,
+        "f1": 0.7768,
+        "falsePositiveRate": 0.00021,
+        "flaggedShare": 0.00433
+      }
+    }
+  },
+  "perScenarioCaughtAtHigh": {
+    "rules6": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.5115
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.5408
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.7358
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.0161
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.4182
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.0
+      }
+    },
+    "rules7": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.6794
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.5408
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.7547
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.0323
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.6182
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.1707
+      }
+    },
+    "v1": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.8855
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9056
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.434
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.7984
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.8727
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.0244
+      }
+    },
+    "v2": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9084
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9099
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.4717
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.8226
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.9273
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.1951
+      }
+    },
+    "appToday": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.8855
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9056
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.434
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.7984
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.8727
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.0732
+      }
+    },
+    "appWithV2": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9084
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9099
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.4717
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.8226
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.9273
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.2195
+      }
+    }
+  },
+  "perScenarioCaughtAtMedium": {
+    "rules6": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9771
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9914
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.2
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.9811
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.4435
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 1.0
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.6829
+      }
+    },
+    "rules7": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9847
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9914
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.2
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.9811
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.4435
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 1.0
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.9512
+      }
+    },
+    "v1": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9084
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9399
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.5472
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.8548
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 1.0
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.0244
+      }
+    },
+    "v2": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9466
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9356
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.1
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.6226
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.9032
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.9818
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.2439
+      }
+    },
+    "appToday": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9237
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9485
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.8491
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.871
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 1.0
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.1463
+      }
+    },
+    "appWithV2": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9542
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9442
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.1
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.8679
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.9113
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.9818
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.3171
+      }
+    }
+  },
+  "v1VsV2Agreement": {
+    "sameRiskLevelShare": 0.99872,
+    "v1RowsV2Columns": {
+      "LOW": {
+        "LOW": 112893,
+        "MEDIUM": 33,
+        "HIGH": 11,
+        "CRITICAL": 5
+      },
+      "MEDIUM": {
+        "LOW": 38,
+        "MEDIUM": 41,
+        "HIGH": 17,
+        "CRITICAL": 3
+      },
+      "HIGH": {
+        "LOW": 3,
+        "MEDIUM": 12,
+        "HIGH": 26,
+        "CRITICAL": 10
+      },
+      "CRITICAL": {
+        "LOW": 0,
+        "MEDIUM": 1,
+        "HIGH": 12,
+        "CRITICAL": 469
+      }
+    },
+    "meanAbsScoreDifference": 0.122
+  },
+  "payeeRule": {
+    "numbers": {
+      "watchlistPoints": 50,
+      "mulePoints": 25,
+      "muleMaxAgeDays": 7,
+      "muleMinSenders": 3,
+      "firstLargePoints": 10,
+      "largeRatio": 3,
+      "max": 60
+    },
+    "measuredOn": "whole dataset (fixed rules, nothing trained)",
+    "parts": {
+      "watchlist": {
+        "fired": 321,
+        "fraud": 79,
+        "honest": 242,
+        "precision": 0.2461,
+        "fraudCaughtShare": 0.0159
+      },
+      "possibleMule": {
+        "fired": 929,
+        "fraud": 122,
+        "honest": 807,
+        "precision": 0.1313,
+        "fraudCaughtShare": 0.0246
+      },
+      "firstLargePaymentToUpiId": {
+        "fired": 9797,
+        "fraud": 767,
+        "honest": 9030,
+        "precision": 0.0783,
+        "fraudCaughtShare": 0.1546
+      }
+    },
+    "baseFraudRate": 0.00645
+  },
+  "payeeRuleSensitivity": {
+    "possibleMule": {
+      "senders>=2,age<=3": {
+        "fired": 728,
+        "fraud": 256,
+        "honest": 472,
+        "precision": 0.3516,
+        "fraudCaughtShare": 0.0516
+      },
+      "senders>=2,age<=7": {
+        "fired": 1218,
+        "fraud": 261,
+        "honest": 957,
+        "precision": 0.2143,
+        "fraudCaughtShare": 0.0526
+      },
+      "senders>=2,age<=14": {
+        "fired": 2212,
+        "fraud": 263,
+        "honest": 1949,
+        "precision": 0.1189,
+        "fraudCaughtShare": 0.053
+      },
+      "senders>=2,age<=30": {
+        "fired": 4984,
+        "fraud": 268,
+        "honest": 4716,
+        "precision": 0.0538,
+        "fraudCaughtShare": 0.054
+      },
+      "senders>=3,age<=3": {
+        "fired": 511,
+        "fraud": 119,
+        "honest": 392,
+        "precision": 0.2329,
+        "fraudCaughtShare": 0.024
+      },
+      "senders>=3,age<=7": {
+        "fired": 929,
+        "fraud": 122,
+        "honest": 807,
+        "precision": 0.1313,
+        "fraudCaughtShare": 0.0246
+      },
+      "senders>=3,age<=14": {
+        "fired": 1775,
+        "fraud": 123,
+        "honest": 1652,
+        "precision": 0.0693,
+        "fraudCaughtShare": 0.0248
+      },
+      "senders>=3,age<=30": {
+        "fired": 4220,
+        "fraud": 127,
+        "honest": 4093,
+        "precision": 0.0301,
+        "fraudCaughtShare": 0.0256
+      },
+      "senders>=4,age<=3": {
+        "fired": 391,
+        "fraud": 51,
+        "honest": 340,
+        "precision": 0.1304,
+        "fraudCaughtShare": 0.0103
+      },
+      "senders>=4,age<=7": {
+        "fired": 758,
+        "fraud": 52,
+        "honest": 706,
+        "precision": 0.0686,
+        "fraudCaughtShare": 0.0105
+      },
+      "senders>=4,age<=14": {
+        "fired": 1499,
+        "fraud": 53,
+        "honest": 1446,
+        "precision": 0.0354,
+        "fraudCaughtShare": 0.0107
+      },
+      "senders>=4,age<=30": {
+        "fired": 3732,
+        "fraud": 56,
+        "honest": 3676,
+        "precision": 0.015,
+        "fraudCaughtShare": 0.0113
+      },
+      "senders>=5,age<=3": {
+        "fired": 316,
+        "fraud": 20,
+        "honest": 296,
+        "precision": 0.0633,
+        "fraudCaughtShare": 0.004
+      },
+      "senders>=5,age<=7": {
+        "fired": 641,
+        "fraud": 21,
+        "honest": 620,
+        "precision": 0.0328,
+        "fraudCaughtShare": 0.0042
+      },
+      "senders>=5,age<=14": {
+        "fired": 1280,
+        "fraud": 22,
+        "honest": 1258,
+        "precision": 0.0172,
+        "fraudCaughtShare": 0.0044
+      },
+      "senders>=5,age<=30": {
+        "fired": 3351,
+        "fraud": 24,
+        "honest": 3327,
+        "precision": 0.0072,
+        "fraudCaughtShare": 0.0048
+      }
+    },
+    "firstLargePaymentToUpiId": {
+      "ratio>2": {
+        "fired": 18672,
+        "fraud": 842,
+        "honest": 17830,
+        "precision": 0.0451,
+        "fraudCaughtShare": 0.1697
+      },
+      "ratio>3": {
+        "fired": 9797,
+        "fraud": 767,
+        "honest": 9030,
+        "precision": 0.0783,
+        "fraudCaughtShare": 0.1546
+      },
+      "ratio>5": {
+        "fired": 5065,
+        "fraud": 565,
+        "honest": 4500,
+        "precision": 0.1115,
+        "fraudCaughtShare": 0.1139
+      },
+      "ratio>10": {
+        "fired": 2280,
+        "fraud": 181,
+        "honest": 2099,
+        "precision": 0.0794,
+        "fraudCaughtShare": 0.0365
+      }
+    }
+  }
+}

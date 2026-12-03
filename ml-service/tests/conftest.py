@@ -37,6 +37,15 @@ def valid_features(**overrides):
     return base
 
 
+# TEJAS step 2b: the five payee signals of the v2 contract — a regular, long-known payee (nothing risky).
+QUIET_PAYEE = {"firstTimePayee": 0, "payeeAgeDays": 400, "sendersLast24h": 1, "payeeIsVpa": 0, "payeeWatchlisted": 0}
+
+
+def valid_features_v2(**overrides):
+    """valid_features() plus the payee signals: a v2 payload."""
+    return {**valid_features(), **QUIET_PAYEE, **overrides}
+
+
 ACCOUNT_TAKEOVER = {
     "isNewDevice": 1, "isNewCity": 1, "amount": 9000.0, "amountToAvgRatio": 10.0,
     "amountToMaxRatio": 3.0, "hourOfDay": 3, "isUnusualHour": 1,
@@ -53,9 +62,15 @@ def model(settings):
     return FraudModel(settings.model_path, settings.meta_path)
 
 
+@pytest.fixture(scope="session")
+def challenger(settings):
+    from app.features import V2
+    return FraudModel(settings.challenger_model_path, settings.challenger_meta_path, feature_set=V2)
+
+
 @pytest.fixture()
-def client(settings, model):
-    app = create_app(settings=settings, model=model)
+def client(settings, model, challenger):
+    app = create_app(settings=settings, model=model, challenger=challenger)
     app.testing = True
     return app.test_client()
 

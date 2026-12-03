@@ -12,7 +12,8 @@ class TestHealth:
     def test_health_needs_no_key(self, client, model):
         res = client.get("/health")
         assert res.status_code == 200
-        assert res.get_json() == {"status": "ok", "modelVersion": model.version}
+        assert res.get_json() == {"status": "ok", "modelVersion": model.version,
+                                  "challengerVersion": "fg-xgb-2.0.0"}   # TEJAS step 2b: the v2 challenger
         assert res.headers["Cache-Control"] == "no-store"
 
 

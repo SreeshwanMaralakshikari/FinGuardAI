@@ -7,6 +7,8 @@ config.py — settings for the ML service, read from environment variables.
                     this key is what keeps /predict private.
   MODEL_DIR         optional, default <service root>/model
   LOG_LEVEL         optional, default INFO
+  ML_CHALLENGER     optional, default on. "off" does not load the challenger model (v2, TEJAS step 2b), e.g. to
+                    save memory; the service then answers exactly as before (v1 only, no "challenger" block).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ class Settings:
     api_key: str
     model_dir: str
     log_level: str
+    challenger_enabled: bool = True
 
     @property
     def model_path(self) -> str:
@@ -38,6 +41,14 @@ class Settings:
     @property
     def meta_path(self) -> str:
         return os.path.join(self.model_dir, "model_meta.json")
+
+    @property
+    def challenger_model_path(self) -> str:
+        return os.path.join(self.model_dir, "fraud_model_v2.json")
+
+    @property
+    def challenger_meta_path(self) -> str:
+        return os.path.join(self.model_dir, "model_meta_v2.json")
 
 
 def load_settings(env: dict | None = None) -> Settings:
@@ -56,4 +67,5 @@ def load_settings(env: dict | None = None) -> Settings:
         api_key=api_key,
         model_dir=env.get("MODEL_DIR") or os.path.join(SERVICE_ROOT, "model"),
         log_level=(env.get("LOG_LEVEL") or "INFO").upper(),
+        challenger_enabled=(env.get("ML_CHALLENGER") or "on").strip().lower() not in ("off", "0", "false", "no"),
     )

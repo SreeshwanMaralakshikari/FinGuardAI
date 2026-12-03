@@ -11,6 +11,11 @@ Why capped ("alert-only"): an uncapped floor, max(ML, rules), was measured too. 
 honest high-risk-merchant and high-value payments again: HIGH false alarms rose from 47 to 269 and
 HIGH precision fell from 0.912 to 0.653 on this test set. Both variants are reported.
 
+TEJAS step 2: the backend now also has a seventh rule (payee risk) and a WATCHLIST HOLD — a watchlisted payee is
+the one hard signal without the cap (the score becomes at least HIGH). `apply_app_decision` reproduces that
+full decision; training/compare_models.py uses it. This script itself stays the historical v1 measurement (six
+rules, v1 inputs), so rerunning it on the new dataset reproduces reports/rule_floor_metrics.json.
+
 This script scores the test set four ways — ML only, rule engine only, ML with the alert-only floor
 (what the backend does) and ML with the uncapped floor (rejected) — and writes
 reports/rule_floor_metrics.json. It does not train or change the model.
@@ -30,11 +35,12 @@ import pandas as pd
 import xgboost as xgb
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app.features import MODEL_COLUMNS, probability_to_score
-from training.rule_engine import DEFAULTS, rule_scores
+from app.features import MODEL_COLUMNS, V1, probability_to_score
+from training.rule_engine import DEFAULTS
 from training.train import (
     evaluate_scores,
     per_scenario_recall,
+    rule_scores_for,
     split_by_customer,
     to_matrix,
 )
@@ -55,6 +61,24 @@ def apply_rule_floor(ml_score: np.ndarray, rule_score: np.ndarray, hard: np.ndar
     floor = np.minimum(rule_score, high_min - 1)
     applies = hard & (rule_score >= medium_min) & (floor > ml_score)
     return np.where(applies, floor, ml_score)
+
+
+def watchlist_hold(df: pd.DataFrame) -> np.ndarray:
+    """hardRuleSignals' `hold` signal: the payee is on the watchlist (False for rows without payee signals)."""
+    if "payeeWatchlisted" not in df.columns:
+        return np.zeros(len(df), dtype=bool)
+    return (df["payeeWatchlisted"] == 1).to_numpy()
+
+
+def apply_app_decision(ml_score: np.ndarray, rule_score: np.ndarray, hard: np.ndarray, hold: np.ndarray,
+                       medium_min: float = DEFAULTS["mediumMin"], high_min: float = DEFAULTS["highMin"]) -> np.ndarray:
+    """
+    The backend's full decision with the model on (scoringService.applyRuleFloor, TEJAS step 2): the watchlist
+    hold raises the score to max(rules, highMin); otherwise the alert-only floor applies.
+    """
+    floored = apply_rule_floor(ml_score, rule_score, hard | hold, medium_min, high_min)
+    held = np.maximum(rule_score, high_min)
+    return np.where(hold & (held > ml_score), held, floored)
 
 
 def apply_uncapped_floor(ml_score: np.ndarray, rule_score: np.ndarray, hard: np.ndarray) -> np.ndarray:
@@ -79,7 +103,7 @@ def main(argv=None) -> None:
 
     y = test["label"].to_numpy()
     ml_score = np.array([probability_to_score(float(p)) for p in prob], dtype=float)
-    rule_score = rule_scores(test)
+    rule_score = rule_scores_for(test, V1)       # the six rules this measurement was made with
     hard = hard_signal(test)
     floored = apply_rule_floor(ml_score, rule_score, hard)
     uncapped = apply_uncapped_floor(ml_score, rule_score, hard)

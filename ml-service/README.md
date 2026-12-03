@@ -5,6 +5,12 @@ explains the score with **SHAP** values. The Node backend calls it for every
 payment; if it is asleep, slow or failing, the backend falls back to the
 existing rule engine, so payments never wait on it.
 
+**Two models (TEJAS step 2b).** Model **v1** (`fg-xgb-1.1.0`, 15 inputs) decides. Model **v2**
+(`fg-xgb-2.0.0`) is a *challenger*: the same 15 inputs plus five signals about the **payee** (who receives
+the money). When the backend sends those five signals, the service scores the payment with v1 exactly as
+before and also with v2, and returns v2's result in an extra `challenger` block that is stored for comparison
+only. v2 decides nothing until it is promoted, after its results have been compared on live traffic.
+
 ```
 Customer pays ─► Node backend ──(features JSON, X-API-Key)──► ML service /predict
                       │                                           │
@@ -21,20 +27,26 @@ ml-service/
 │   ├── features.py     Feature contract: names, types, ranges, encoding, reasons (single source of truth)
 │   ├── model.py        Loads the model once; predicts + TreeSHAP contributions
 │   ├── server.py       Flask app: /health, /contract, /predict, JSON errors, API-key check
-│   └── config.py       Environment variables (ML_API_KEY, MODEL_DIR, LOG_LEVEL)
+│   └── config.py       Environment variables (ML_API_KEY, MODEL_DIR, LOG_LEVEL, ML_CHALLENGER)
 ├── training/
 │   ├── generate_data.py  Synthetic payment history in FinGuardAI's own schema
 │   ├── rule_engine.py    Exact Python port of checkFraud() — the comparison baseline
-│   ├── train.py          Train, evaluate, export model + reports
-│   └── evaluate_floor.py Measures the backend's alert-only rule floor on the same test set
+│   ├── train.py          Train, evaluate, export model + reports (--feature-set v1 | v2)
+│   ├── evaluate_floor.py Measures the backend's alert-only rule floor on the same test set (v1)
+│   └── compare_models.py v1 vs v2, the app's full decision, and the payee rule's parts
 ├── model/
-│   ├── fraud_model.json  Trained XGBoost model (committed — Render's disk is wiped on restart)
-│   └── model_meta.json   Version, columns, contract, parameters, test metrics
+│   ├── fraud_model.json     Model v1, deciding (committed — Render's disk is wiped on restart)
+│   ├── model_meta.json      Its version, columns, contract, parameters, test metrics
+│   ├── fraud_model_v2.json  Model v2, the challenger (+ payee signals)
+│   └── model_meta_v2.json
 ├── reports/
-│   ├── metrics.json      Full test-set metrics, ML vs rules
-│   ├── rule_floor_metrics.json  ML only vs ML + rule floor vs rules
-│   └── shap_summary.png  SHAP beeswarm plot for the report/PPT
-├── tests/              106 pytest tests
+│   ├── metrics.json      Full test-set metrics, v1 vs the six rules
+│   ├── rule_floor_metrics.json  ML only vs ML + rule floor vs rules (v1)
+│   ├── shap_summary.png  SHAP beeswarm plot of v1 for the report/PPT
+│   ├── metrics_v2.json   Full test-set metrics, v2 vs the seven rules
+│   ├── shap_summary_v2.png
+│   └── model_comparison.json  v1 vs v2 vs the app's decision; payee rule parts and sensitivity
+├── tests/              158 pytest tests
 ├── wsgi.py             gunicorn entry point (and local dev server)
 ├── gunicorn.conf.py    1 worker × 4 threads, sized for a 512 MB free instance
 ├── requirements.txt        Serving only (what Render installs)
@@ -93,6 +105,37 @@ Response of `POST /predict`:
 * SHAP is computed with XGBoost's built-in TreeSHAP (`pred_contribs=True`) —
   the same algorithm as `shap.TreeExplainer` (a test proves they match), without
   shipping the `shap`/pandas/scikit-learn packages to the server.
+
+### The v2 contract: five payee signals (TEJAS step 2b)
+
+A payload may add these five keys (all five, or none). The backend already computes them for every payment
+(`backend/services/payeeService.js`, `computePayeeSignals`, over earlier payments only):
+
+| Feature | Type | Meaning |
+|---|---|---|
+| `firstTimePayee` | 0/1 | This customer never paid this payee before |
+| `payeeAgeDays` | 0–36,500 | Whole days since anyone first paid the payee (0 = never paid before) |
+| `sendersLast24h` | integer | Different customers who paid the payee in the previous 24 h |
+| `payeeIsVpa` | 0/1 | The payee is a UPI ID (1) or a merchant (0) |
+| `payeeWatchlisted` | 0/1 | The payee is on the active fraud watchlist |
+
+With them, the answer gets one more block (v1's part is byte-for-byte what a v1 payload gets):
+
+```json
+"challenger": {
+  "modelVersion": "fg-xgb-2.0.0",
+  "fraudProbability": 0.412,
+  "fraudScore": 41,
+  "reasons": ["First payment to this payee", "Amount is 8.0× the customer's usual average"],
+  "reasonFeatures": ["firstTimePayee", "amountToAvgRatio"]
+}
+```
+
+* Partial payee data (some of the five keys) is a **422**, like any other contract error.
+* `ML_CHALLENGER=off` (or no `fraud_model_v2.json` in `model/`) → v2 is not loaded; payee keys are still
+  accepted and v1 answers as usual, without the block. `/health` shows `challengerVersion` (or `null`).
+* Payee reason sentences never contain other customers' numbers (the paying customer may see them):
+  "The payee is receiving money from many different people", not "6 senders".
 
 ## Results (test set: 1,200 customers the model never saw, 113,574 payments)
 
@@ -156,7 +199,57 @@ artefacts that would have been shown to analysts as explanations, e.g. "17× the
 largest earlier payment *lowers* the risk". Explanations that make sense were
 judged worth the small drop. `tests/test_model.py` checks the constraints hold.
 
-### Limitations — state these in the report
+### Model v2 (challenger) and the payee rule — TEJAS step 2b
+
+Same payments, same split, same seed and settings as v1. The generator now also gives every payment a payee
+(shops, friends' UPI IDs, new people, mule and scam UPI IDs, a watchlist that follows confirmed reports; see
+`training/generate_data.py`). The payee draws use a **separate random stream**, so every v1 column of every row
+is unchanged: retraining v1 on the new dataset reproduces `model/fraud_model.json` byte for byte, and a test
+pins the v1 columns. Measured with `python -m training.compare_models` (`reports/model_comparison.json`):
+
+| Test set (713 fraud) | Rules (6) | Rules (7, + payee) | v1 | **v2** | App today (v1 + floor + watchlist hold) | App if v2 decided |
+|---|---|---|---|---|---|---|
+| PR-AUC | 0.327 | 0.354 | 0.768 | **0.798** | 0.716 | 0.739 |
+| At HIGH — precision / recall | 0.510 / 0.352 | 0.417 / 0.414 | 0.912 / 0.682 | **0.915 / 0.710** | 0.856 / 0.684 | 0.861 / 0.711 |
+| At HIGH — false alarms | 241 | 413 | 47 | **47** | 82 | 82 |
+| At MEDIUM — false alarms | 9,375 | 9,884 | 116 | **102** | 2,482 | 2,466 |
+
+Caught at HIGH, by scenario: v1 → v2
+
+| Scenario | Test payments | v1 | v2 |
+|---|---|---|---|
+| Account takeover | 131 | 88.5 % | **90.8 %** |
+| SIM swap | 55 | 87.3 % | **92.7 %** |
+| Card testing | 233 | 90.6 % | 91.0 % |
+| New-account fraud | 124 | 79.8 % | **82.3 %** |
+| Mule cash-out | 53 | 43.4 % | **47.2 %** |
+| Social engineering (scam) | 41 | 2.4 % | **19.5 %** |
+| Low-and-slow | 30 | 0.0 % | 3.3 % |
+
+v2 is better everywhere and has no more false alarms; v1 and v2 put 99.87 % of payments in the same risk level.
+Brier score 0.0020 (calibrated). The payee signals v2 uses most (mean |SHAP|): payee age, first payment to
+the payee, senders in 24 h.
+
+**The payee rule's parts** (backend `PAYEE_RULE`, measured on all 769,782 payments; base fraud rate 0.65 %):
+
+| Part | Fired | Of which fraud | Precision |
+|---|---|---|---|
+| Watchlisted payee (+50, holds) | 321 | 79 | 24.6 % |
+| Possible mule (+25) | 929 | 122 | 13.1 % |
+| First large payment to a UPI ID (+10) | 9,797 | 767 | 7.8 % |
+
+`payeeRuleSensitivity` in the same report shows the other thresholds (2–5 senders, 3–30 days, 2–10× the
+average). The numbers were **not** changed: on simulated payee behaviour a "better" threshold would only fit
+our own assumptions.
+
+**What this says about the watchlist hold (backend, step 2a).** In this simulation the hold adds 35 HIGH false
+alarms on the test set (47 → 82) and catches almost nothing the model did not (recall 0.682 → 0.684): most
+payments to a listed payee here are honest, because criminals stop using a listed mule and wrongly listed
+honest UPI IDs are paid by their usual contacts until an analyst removes them. v2 itself learned nothing from
+the watchlist (mean |SHAP| 0.0: too few listed payments to learn from). Whether the hold is worth it depends on
+how often a listed mule is still paid by new victims, which the simulation cannot tell; Model Insights on live
+traffic can.
+
 
 1. **The data is synthetic.** Public fraud datasets do not contain FinGuardAI's
    signals (usual cities, usual hours, known devices, device reputation), so the
@@ -166,10 +259,11 @@ judged worth the small drop. `tests/test_model.py` checks the constraints hold.
 2. **Labels come from scenarios, not from the rules**, so the model is not just
    copying the rule engine. But because the scenarios were designed by us, the
    gap between ML and rules is partly built into the data.
-3. **Social engineering and low-and-slow fraud are not caught by either
-   engine.** The victim pays from their own phone, in their own city, at a
-   normal-looking amount. Catching these needs a customer confirmation step
-   (the deferred "Was this you?" feature, B-05), not a better score.
+3. **Social engineering and low-and-slow fraud are mostly missed.** The victim
+   pays from their own phone, in their own city, at a normal-looking amount.
+   Model v2 catches 19.5 % of scam payments at HIGH (v1: 2.4 %) because it sees
+   the first payment to a new UPI ID; the rest needs a customer confirmation
+   step (the scam check, TEJAS D2), not a better score.
 4. **High-risk merchants and large amounts**: on its own the model scores a
    casino payment from a known device, or a very large payment from the
    customer's own device and city, as LOW. Some honest customers in the data pay
@@ -180,6 +274,13 @@ judged worth the small drop. `tests/test_model.py` checks the constraints hold.
 5. **`deviceIsBlacklisted` never fires in the training data** (no simulated
    device fell below a trust score of 30), so the model leans on the trust score
    itself; the rule engine still adds its blacklist points.
+6. **Payee behaviour is an assumption too** (v2). How often honest people pay new
+   UPI IDs, how busy mule rings are and how the watchlist is kept are chosen to be
+   plausible (constants at the top of the payee section of `generate_data.py`).
+   Fraud is sparse in the simulation, so mule UPI IDs rarely collect from three
+   victims in one day; real mule rings may be busier. `payeeWatchlisted` is in
+   the contract but v2 gives it no weight (too few examples); the backend's
+   watchlist hold covers it by policy.
 
 ## Run it locally (Windows, PowerShell)
 
@@ -200,6 +301,12 @@ python -m training.train --data data/synthetic_transactions.csv
 # 2b. (optional) Measure the backend's rule floor → reports/rule_floor_metrics.json
 python -m training.evaluate_floor --data data/synthetic_transactions.csv
 
+# 2c. Model v2 (challenger, + payee signals) → model/fraud_model_v2.json, reports/metrics_v2.json
+python -m training.train --data data/synthetic_transactions.csv --feature-set v2
+
+# 2d. Compare v1, v2, the rules and the app's decision → reports/model_comparison.json
+python -m training.compare_models --data data/synthetic_transactions.csv
+
 # 3. Tests
 python -m pytest -q
 
@@ -209,7 +316,7 @@ python wsgi.py
 ```
 
 Steps 1–2 are only needed to rebuild the model; the trained model is already in
-`model/`. Rebuilding from seed 42 reproduces the same model file byte for byte.
+`model/`. Rebuilding from seed 42 reproduces the same model files byte for byte (v1 and v2).
 
 Try it from a second PowerShell window (use the same key):
 
@@ -232,6 +339,8 @@ Invoke-RestMethod -Uri http://127.0.0.1:5001/predict -Method Post -ContentType "
 4. Environment variables:
    * `ML_API_KEY` = a new random 64-character hex string (the backend gets the same value)
    * `PYTHON_VERSION` = `3.14.6` (the version CI and the offline setup use; 3.13 also works)
+   * optional: `ML_CHALLENGER` = `off` to skip loading model v2 (about 3 MB of memory, under 1 ms per payment
+     with payee data); leave it unset normally
 5. Deploy, then open `https://<your-ml-service>.onrender.com/health` — it should show
    `{"status": "ok", "modelVersion": "fg-xgb-1.1.0"}`.
 

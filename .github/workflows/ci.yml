@@ -1,7 +1,7 @@
 # FinGuardAI continuous integration: every push and pull request runs the three test suites.
 #   backend     — ESLint + ~600 Jest tests against a throw-away MongoDB 7.0 container      (Node 24)
 #   frontend    — ESLint + Vitest (with the coverage gates) + a production build             (Node 24)
-#   ml-service  — ruff + 106 pytest tests against the committed model (model/ is in git)     (Python 3.13 and 3.14)
+#   ml-service  — ruff + 158 pytest tests against the committed models v1 + v2 (model/ is in git) (Python 3.13 and 3.14)
 # Node 24 is what Render and Vercel run, so CI uses exactly that (the newest 24.x release).
 # No secrets are needed: tests use their own JWT secret, a disposable database and fake ML keys.
 name: CI

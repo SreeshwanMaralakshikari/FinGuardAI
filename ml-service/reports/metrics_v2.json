@@ -1,0 +1,202 @@
+{
+  "ml": {
+    "rocAuc": 0.9386,
+    "prAuc": 0.7976,
+    "atMedium": {
+      "cutoff": 25,
+      "tp": 538,
+      "fp": 102,
+      "fn": 175,
+      "tn": 112759,
+      "precision": 0.8406,
+      "recall": 0.7546,
+      "f1": 0.7953,
+      "falsePositiveRate": 0.0009,
+      "flaggedShare": 0.00564
+    },
+    "atHigh": {
+      "cutoff": 50,
+      "tp": 506,
+      "fp": 47,
+      "fn": 207,
+      "tn": 112814,
+      "precision": 0.915,
+      "recall": 0.7097,
+      "f1": 0.7994,
+      "falsePositiveRate": 0.00042,
+      "flaggedShare": 0.00487
+    },
+    "atCritical": {
+      "cutoff": 75,
+      "tp": 467,
+      "fp": 20,
+      "fn": 246,
+      "tn": 112841,
+      "precision": 0.9589,
+      "recall": 0.655,
+      "f1": 0.7783,
+      "falsePositiveRate": 0.00018,
+      "flaggedShare": 0.00429
+    },
+    "brier": 0.001963,
+    "calibration": [
+      {
+        "range": "0.00-0.05",
+        "payments": 112423,
+        "meanPredicted": 0.0013,
+        "observedFraudRate": 0.0011
+      },
+      {
+        "range": "0.05-0.25",
+        "payments": 516,
+        "meanPredicted": 0.0994,
+        "observedFraudRate": 0.1027
+      },
+      {
+        "range": "0.25-0.50",
+        "payments": 84,
+        "meanPredicted": 0.3642,
+        "observedFraudRate": 0.3929
+      },
+      {
+        "range": "0.50-0.75",
+        "payments": 64,
+        "meanPredicted": 0.6226,
+        "observedFraudRate": 0.5938
+      },
+      {
+        "range": "0.75-1.00",
+        "payments": 487,
+        "meanPredicted": 0.9783,
+        "observedFraudRate": 0.9589
+      }
+    ]
+  },
+  "ruleEngine": {
+    "rocAuc": 0.8453,
+    "prAuc": 0.3541,
+    "atMedium": {
+      "cutoff": 25,
+      "tp": 555,
+      "fp": 9884,
+      "fn": 158,
+      "tn": 102977,
+      "precision": 0.0532,
+      "recall": 0.7784,
+      "f1": 0.0995,
+      "falsePositiveRate": 0.08758,
+      "flaggedShare": 0.09191
+    },
+    "atHigh": {
+      "cutoff": 50,
+      "tp": 295,
+      "fp": 413,
+      "fn": 418,
+      "tn": 112448,
+      "precision": 0.4167,
+      "recall": 0.4137,
+      "f1": 0.4152,
+      "falsePositiveRate": 0.00366,
+      "flaggedShare": 0.00623
+    },
+    "atCritical": {
+      "cutoff": 75,
+      "tp": 102,
+      "fp": 20,
+      "fn": 611,
+      "tn": 112841,
+      "precision": 0.8361,
+      "recall": 0.1431,
+      "f1": 0.2443,
+      "falsePositiveRate": 0.00018,
+      "flaggedShare": 0.00107
+    }
+  },
+  "perScenarioCaughtAtHigh": {
+    "ml": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.9084
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.9099
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.4717
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.8226
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.9273
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.1951
+      }
+    },
+    "ruleEngine": {
+      "account_takeover": {
+        "payments": 131,
+        "caughtShare": 0.6794
+      },
+      "card_testing": {
+        "payments": 233,
+        "caughtShare": 0.5408
+      },
+      "low_and_slow": {
+        "payments": 30,
+        "caughtShare": 0.0333
+      },
+      "mule_cashout": {
+        "payments": 53,
+        "caughtShare": 0.7547
+      },
+      "new_account_fraud": {
+        "payments": 124,
+        "caughtShare": 0.0323
+      },
+      "sim_swap": {
+        "payments": 55,
+        "caughtShare": 0.6182
+      },
+      "social_engineering": {
+        "payments": 41,
+        "caughtShare": 0.1707
+      }
+    }
+  },
+  "meanAbsShap": {
+    "amountToAvgRatio": 0.4012,
+    "firstTimePayee": 0.3489,
+    "payeeAgeDays": 0.3456,
+    "isNewCity": 0.3416,
+    "deviceReputationScore": 0.3398,
+    "amount": 0.2762,
+    "sendersLast24h": 0.2638,
+    "isNewDevice": 0.2575,
+    "paymentMethod_CARD": 0.1956,
+    "txnsLastHour": 0.1745,
+    "txnsLastDay": 0.1607,
+    "hourOfDay": 0.1519,
+    "isHighRiskMerchant": 0.1494,
+    "payeeIsVpa": 0.1272,
+    "hasProfile": 0.1241,
+    "paymentMethod_UPI": 0.0922,
+    "isUnusualHour": 0.0916,
+    "amountToMaxRatio": 0.0743,
+    "paymentMethod_NET_BANKING": 0.0148,
+    "paymentMethod_WALLET": 0.0112,
+    "isNewPaymentMethod": 0.0016,
+    "deviceIsBlacklisted": 0.0,
+    "payeeWatchlisted": 0.0
+  }
+}

@@ -6,6 +6,10 @@ expressed over the ML feature contract.
 Used only for evaluation: it scores the same test set as the ML model so the
 two can be compared fairly. Every rule here reads a contract feature that the
 Node feature builder derives with the same conditions the rule uses.
+
+TEJAS step 2a added a seventh rule, "Payee risk" (fraudDetectionService.payeeCheck, PAYEE_RULE). It reads the
+v2 payee signals; a row without them (the v1 dataset) gets 0 payee points, exactly like a payment whose payee
+lookup failed in the backend, so the six-rule score of a v1 row is unchanged.
 """
 
 from __future__ import annotations
@@ -24,6 +28,31 @@ DEFAULTS = {
     "highMin": 50,
     "criticalMin": 75,
 }
+
+
+# Mirror of the backend's PAYEE_RULE (services/fraudDetectionService.js). Keep the two in step.
+PAYEE_RULE = {
+    "watchlistPoints": 50, "mulePoints": 25, "muleMaxAgeDays": 7, "muleMinSenders": 3,
+    "firstLargePoints": 10, "largeRatio": 3, "max": 60,
+}
+PAYEE_KEYS = ("firstTimePayee", "payeeAgeDays", "sendersLast24h", "payeeIsVpa", "payeeWatchlisted")
+
+
+def payee_points(r: dict, t: dict = DEFAULTS, rule: dict = PAYEE_RULE) -> int:
+    """fraudDetectionService.payeeCheck over the v2 contract (0 when the row has no payee signals)."""
+    if any(k not in r for k in PAYEE_KEYS):
+        return 0
+    cap = max(rule["max"], t["highMin"])
+    points = 0
+    if r["payeeWatchlisted"] == 1:
+        points += max(rule["watchlistPoints"], t["highMin"])
+    vpa = r["payeeIsVpa"] == 1
+    if vpa and r["payeeAgeDays"] <= rule["muleMaxAgeDays"] and r["sendersLast24h"] >= rule["muleMinSenders"]:
+        points += rule["mulePoints"]
+    # backend: avgAmount > 0 && amount > avg × largeRatio  (avg > 0 exactly when hasProfile)
+    if vpa and r["firstTimePayee"] == 1 and r["hasProfile"] == 1 and r["amountToAvgRatio"] > rule["largeRatio"]:
+        points += rule["firstLargePoints"]
+    return min(points, cap)
 
 
 def _js_round(x: float) -> int:
@@ -55,7 +84,8 @@ def rule_score_row(r: dict, t: dict = DEFAULTS) -> int:
     time_pts = 10 if r["isUnusualHour"] == 1 else 0
     merchant = 35 if r["isHighRiskMerchant"] == 1 else 0
 
-    return int(min(100, max(0, velocity + amount + location + device + time_pts + merchant)))
+    payee = payee_points(r, t)
+    return int(min(100, max(0, velocity + amount + location + device + time_pts + merchant + payee)))
 
 
 def rule_scores(df: pd.DataFrame) -> np.ndarray:

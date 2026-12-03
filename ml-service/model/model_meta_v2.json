@@ -1,0 +1,321 @@
+{
+  "modelVersion": "fg-xgb-2.0.0",
+  "featureSet": "v2",
+  "trainedAt": "2026-12-03T16:34:24+00:00",
+  "algorithm": "XGBoost gradient-boosted trees (binary:logistic)",
+  "xgboostVersion": "3.4.1",
+  "pythonVersion": "3.13.18",
+  "bestIteration": 246,
+  "params": {
+    "objective": "binary:logistic",
+    "eval_metric": [
+      "aucpr",
+      "logloss"
+    ],
+    "tree_method": "hist",
+    "max_depth": 5,
+    "learning_rate": 0.05,
+    "min_child_weight": 5,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_lambda": 1.0,
+    "monotone_constraints": "(0,1,1,1,1,1,1,1,1,0,-1,1,1,-1,1,-1,1,0,1,0,0,0,0)",
+    "seed": 42
+  },
+  "modelColumns": [
+    "amount",
+    "amountToAvgRatio",
+    "amountToMaxRatio",
+    "txnsLastHour",
+    "txnsLastDay",
+    "isNewCity",
+    "isNewDevice",
+    "isNewPaymentMethod",
+    "isUnusualHour",
+    "hourOfDay",
+    "deviceReputationScore",
+    "deviceIsBlacklisted",
+    "isHighRiskMerchant",
+    "hasProfile",
+    "firstTimePayee",
+    "payeeAgeDays",
+    "sendersLast24h",
+    "payeeIsVpa",
+    "payeeWatchlisted",
+    "paymentMethod_UPI",
+    "paymentMethod_CARD",
+    "paymentMethod_NET_BANKING",
+    "paymentMethod_WALLET"
+  ],
+  "contract": [
+    {
+      "name": "amount",
+      "type": "float",
+      "min": 0.01,
+      "max": 1000000000,
+      "description": "Payment amount in rupees."
+    },
+    {
+      "name": "amountToAvgRatio",
+      "type": "float",
+      "min": 0,
+      "max": 1000000,
+      "description": "amount / customer's rolling average amount (1.0 when no profile)."
+    },
+    {
+      "name": "amountToMaxRatio",
+      "type": "float",
+      "min": 0,
+      "max": 1000000,
+      "description": "amount / customer's largest previous amount (1.0 when no profile)."
+    },
+    {
+      "name": "txnsLastHour",
+      "type": "int",
+      "min": 0,
+      "max": 100000,
+      "description": "Customer's payments in the previous 60 minutes (current one excluded)."
+    },
+    {
+      "name": "txnsLastDay",
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "description": "Customer's payments in the previous 24 hours (current one excluded)."
+    },
+    {
+      "name": "isNewCity",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the city is not among the customer's usual cities."
+    },
+    {
+      "name": "isNewDevice",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the device is not among the customer's known devices."
+    },
+    {
+      "name": "isNewPaymentMethod",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the payment method is not among the customer's usual methods."
+    },
+    {
+      "name": "isUnusualHour",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the hour is not among the customer's usual hours."
+    },
+    {
+      "name": "hourOfDay",
+      "type": "int",
+      "min": 0,
+      "max": 23,
+      "description": "Local hour in India (Asia/Kolkata), 0-23."
+    },
+    {
+      "name": "deviceReputationScore",
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "description": "Device trust score 0-100 (100 when the device has no history)."
+    },
+    {
+      "name": "deviceIsBlacklisted",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the device is blacklisted."
+    },
+    {
+      "name": "isHighRiskMerchant",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the merchant category is in the admin's high-risk list."
+    },
+    {
+      "name": "hasProfile",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the customer has a behaviour profile with at least one payment."
+    },
+    {
+      "name": "firstTimePayee",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when this customer never paid this payee before."
+    },
+    {
+      "name": "payeeAgeDays",
+      "type": "int",
+      "min": 0,
+      "max": 36500,
+      "description": "Whole days since anyone first paid this payee (0 when it was never paid before)."
+    },
+    {
+      "name": "sendersLast24h",
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "description": "Different customers who paid this payee in the previous 24 hours (current payment excluded)."
+    },
+    {
+      "name": "payeeIsVpa",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the payee is a UPI ID, 0 when it is a merchant."
+    },
+    {
+      "name": "payeeWatchlisted",
+      "type": "binary",
+      "min": 0,
+      "max": 1,
+      "description": "1 when the payee is on the active fraud watchlist."
+    },
+    {
+      "name": "paymentMethod",
+      "type": "enum",
+      "values": [
+        "UPI",
+        "CARD",
+        "NET_BANKING",
+        "WALLET"
+      ],
+      "description": "Transaction payment method."
+    }
+  ],
+  "scoreMapping": "fraudScore = round(100 \u00d7 probability); riskLevel uses the admin thresholds in the backend",
+  "dataset": {
+    "source": "synthetic (training/generate_data.py) \u2014 not real bank data",
+    "file": "synthetic_transactions.csv",
+    "payments": 769782,
+    "customers": 8000,
+    "fraudRate": 0.00645,
+    "split": "70/15/15 by customer",
+    "testPayments": 113574
+  },
+  "testMetrics": {
+    "ml": {
+      "rocAuc": 0.9386,
+      "prAuc": 0.7976,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 538,
+        "fp": 102,
+        "fn": 175,
+        "tn": 112759,
+        "precision": 0.8406,
+        "recall": 0.7546,
+        "f1": 0.7953,
+        "falsePositiveRate": 0.0009,
+        "flaggedShare": 0.00564
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 506,
+        "fp": 47,
+        "fn": 207,
+        "tn": 112814,
+        "precision": 0.915,
+        "recall": 0.7097,
+        "f1": 0.7994,
+        "falsePositiveRate": 0.00042,
+        "flaggedShare": 0.00487
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 467,
+        "fp": 20,
+        "fn": 246,
+        "tn": 112841,
+        "precision": 0.9589,
+        "recall": 0.655,
+        "f1": 0.7783,
+        "falsePositiveRate": 0.00018,
+        "flaggedShare": 0.00429
+      },
+      "brier": 0.001963,
+      "calibration": [
+        {
+          "range": "0.00-0.05",
+          "payments": 112423,
+          "meanPredicted": 0.0013,
+          "observedFraudRate": 0.0011
+        },
+        {
+          "range": "0.05-0.25",
+          "payments": 516,
+          "meanPredicted": 0.0994,
+          "observedFraudRate": 0.1027
+        },
+        {
+          "range": "0.25-0.50",
+          "payments": 84,
+          "meanPredicted": 0.3642,
+          "observedFraudRate": 0.3929
+        },
+        {
+          "range": "0.50-0.75",
+          "payments": 64,
+          "meanPredicted": 0.6226,
+          "observedFraudRate": 0.5938
+        },
+        {
+          "range": "0.75-1.00",
+          "payments": 487,
+          "meanPredicted": 0.9783,
+          "observedFraudRate": 0.9589
+        }
+      ]
+    },
+    "ruleEngine": {
+      "rocAuc": 0.8453,
+      "prAuc": 0.3541,
+      "atMedium": {
+        "cutoff": 25,
+        "tp": 555,
+        "fp": 9884,
+        "fn": 158,
+        "tn": 102977,
+        "precision": 0.0532,
+        "recall": 0.7784,
+        "f1": 0.0995,
+        "falsePositiveRate": 0.08758,
+        "flaggedShare": 0.09191
+      },
+      "atHigh": {
+        "cutoff": 50,
+        "tp": 295,
+        "fp": 413,
+        "fn": 418,
+        "tn": 112448,
+        "precision": 0.4167,
+        "recall": 0.4137,
+        "f1": 0.4152,
+        "falsePositiveRate": 0.00366,
+        "flaggedShare": 0.00623
+      },
+      "atCritical": {
+        "cutoff": 75,
+        "tp": 102,
+        "fp": 20,
+        "fn": 611,
+        "tn": 112841,
+        "precision": 0.8361,
+        "recall": 0.1431,
+        "f1": 0.2443,
+        "falsePositiveRate": 0.00018,
+        "flaggedShare": 0.00107
+      }
+    }
+  }
+}

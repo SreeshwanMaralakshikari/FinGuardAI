@@ -6,7 +6,7 @@ comparison in reports/metrics.json compares against the real rules.
 
 import pytest
 
-from app.features import validate_features
+from app.features import V2
 from tests.conftest import valid_features
 from training.generate_data import OUTPUT_COLUMNS, simulate
 from training.rule_engine import _js_round, rule_score_row
@@ -62,8 +62,8 @@ class TestGenerator:
         assert rows
         assert list(rows[0]) == OUTPUT_COLUMNS
         for row in rows:
-            validate_features({k: row[k] for k in row if k not in
-                               ("label", "scenario", "customerId", "dayIndex")})
+            V2.validate({k: row[k] for k in row if k not in
+                         ("label", "scenario", "customerId", "dayIndex")})
             assert row["label"] in (0, 1)
 
     def test_same_seed_same_data(self):
