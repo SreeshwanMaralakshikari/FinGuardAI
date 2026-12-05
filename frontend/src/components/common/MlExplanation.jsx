@@ -13,6 +13,9 @@
  *   amount). The bars still explain the MODEL's score, which is what SHAP values describe.
  *   TEJAS step 2: with `scoring.watchlistHold` the raise came from the payee watchlist, which holds the payment
  *   (the model v1 knows nothing about payees), so the note says that instead.
+ *   TEJAS step 2b: `scoring.challenger` (analysts only — the backend leaves it out of every customer response) is the
+ *   challenger model v2's opinion, which also sees who receives the money. One note shows its score and main
+ *   reasons; it never changes the bars, which explain the deciding model.
  */
 import { useState } from 'react';
 
@@ -57,6 +60,16 @@ export default function MlExplanation({ scoring }) {
           {Number.isFinite(scoring?.ruleScore) && <> · rule engine would give {scoring.ruleScore}/100</>}
         </p>
       </div>
+
+      {Number.isFinite(scoring?.challenger?.mlScore) && (
+        <p className="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700" data-testid="ml-challenger">
+          <span className="font-medium text-gray-900">
+            Challenger model{scoring.challenger.modelVersion ? ` ${scoring.challenger.modelVersion}` : ''} would give {scoring.challenger.mlScore}/100.
+          </span>{' '}
+          It also looks at who receives the money and is being compared with the current model; it does not decide.
+          {scoring.challenger.reasons?.length > 0 && <> Its main reasons: {scoring.challenger.reasons.slice(0, 3).join('; ')}.</>}
+        </p>
+      )}
 
       {scoring?.ruleFloor && (
         <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="ml-rule-floor">

@@ -11,3 +11,17 @@ process.env.ANALYST_INVITE_CODE = 'test-invite-code'; // L-11: ANALYST registrat
 // Phase 10: the suite never calls a real ML service. Tests that cover the ML path inject their own client
 // (services/scoringService.setMlClientForTests) pointed at tests/helpers/fakeMlService.js.
 process.env.ML_ENABLED = 'false';
+
+// TEJAS step 2b: the laptop keeps its local test database in backend/.env (MONGO_URI_TEST). Read ONLY that key —
+// never the rest of .env (MONGODB_URI, ML_ENABLED… must not reach the tests) — and only when it is not already set
+// (CI sets its own). tests/setup.js still refuses any database whose name does not contain "test".
+import { existsSync, readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
+
+if (!process.env.MONGO_URI_TEST) {
+  const envFile = new URL('../.env', import.meta.url);
+  if (existsSync(envFile)) {
+    const fromFile = parse(readFileSync(envFile)).MONGO_URI_TEST;
+    if (fromFile) process.env.MONGO_URI_TEST = fromFile;
+  }
+}

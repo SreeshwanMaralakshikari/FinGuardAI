@@ -12,16 +12,39 @@
  *     deviceReputationScore = 100 for a device without a record (deviceCheck's default)
  *
  *   The labels / formatted values below are what the frontend shows next to each SHAP bar.
+ *
+ *   TEJAS step 2b: when the payee signals are known (services/payeeService.js computePayeeSignals), the five payee
+ *   keys of the v2 contract are added; the ML service then also scores the payment with the challenger model v2.
+ *   Unknown signals (lookup failed) → the v1 payload, exactly as before.
  */
 import { getHourInAppZone } from '../config/timeZone.js';
 import { normalizeCity, formatRupees } from '../utils/normalize.js';
 import { findHighRiskMerchant } from './fraudDetectionService.js';
-import { ML_FEATURE_KEYS } from '../utils/enums.js';
+import { ML_FEATURE_KEYS, ML_PAYEE_FEATURE_KEYS } from '../utils/enums.js';
 
 /** Every key the service expects — no more, no fewer (it answers 422 otherwise). */
-export { ML_FEATURE_KEYS };
+export { ML_FEATURE_KEYS, ML_PAYEE_FEATURE_KEYS };
 
 const MAX_RATIO = 1_000_000; // the contract's upper bound for both ratio features
+const MAX_PAYEE_AGE_DAYS = 36_500; // ml-service/app/features.py MAX_PAYEE_AGE_DAYS
+const MAX_SENDERS = 1_000_000;
+const count = (v, max) => (Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0);
+
+/**
+ * TEJAS step 2b: the payee part of the v2 contract, or null when the signals are unknown (the v1 payload is sent).
+ * @param {{ payee?: { vpa?: string } }} transaction
+ * @param {object|null} payeeSignals  computePayeeSignals result (stored as Transaction.payeeSignals)
+ */
+export const buildPayeeFeatures = (transaction, payeeSignals) => {
+  if (!payeeSignals || typeof payeeSignals !== 'object') return null;
+  return {
+    firstTimePayee: flag(payeeSignals.firstTimePayee === true),
+    payeeAgeDays: count(payeeSignals.payeeAgeDays, MAX_PAYEE_AGE_DAYS),
+    sendersLast24h: count(payeeSignals.sendersLast24h, MAX_SENDERS),
+    payeeIsVpa: flag(Boolean(transaction.payee?.vpa)),
+    payeeWatchlisted: flag(payeeSignals.watchlisted === true),
+  };
+};
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const flag = (condition) => (condition ? 1 : 0);
@@ -35,9 +58,12 @@ const ratio = (amount, base) => (base > 0 ? Math.min(MAX_RATIO, amount / base) :
  * @param {object|null} args.deviceReputation  lean DeviceReputation (null for a new device)
  * @param {{ perHour: number, perDay: number }} args.velocity  live counts, current payment excluded
  * @param {string[]} args.highRiskMerchants    the EFFECTIVE admin list (resolveThresholds)
+ * @param {object|null} [args.payeeSignals]     TEJAS step 2b: known → the five payee keys are added (v2 payload)
  * @returns {Record<string, number|string>}
  */
-export const buildMlFeatures = ({ transaction, behaviorProfile, deviceReputation, velocity, highRiskMerchants }) => {
+export const buildMlFeatures = ({
+  transaction, behaviorProfile, deviceReputation, velocity, highRiskMerchants, payeeSignals = null,
+}) => {
   const profile = behaviorProfile ?? {};
   const amount = transaction.amount;
   const avg = finite(profile.avgTransactionAmount) ?? 0;
@@ -70,6 +96,7 @@ export const buildMlFeatures = ({ transaction, behaviorProfile, deviceReputation
     // amount ≥ 0.01, so a positive average means at least one trusted payment exists (same test as the amount rule)
     hasProfile: flag(avg > 0),
     paymentMethod: transaction.paymentMethod,
+    ...buildPayeeFeatures(transaction, payeeSignals),   // TEJAS step 2b (nothing when unknown)
   };
 };
 

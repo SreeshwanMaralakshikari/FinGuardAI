@@ -4,6 +4,9 @@
  *   which engine scored payments and why the rules took over, ML-vs-rules band agreement (4 × 4), the biggest
  *   disagreements, what the model leaned on (mean |SHAP| of recent payments), and how analysts' case outcomes
  *   and customers' "Was this you?" answers line up. Links to the public model card.
+ *   TEJAS step 2b: the challenger model v2 (+ payee signals) next to v1 — band agreement, biggest disagreements and
+ *   who would have flagged the closed cases — and what the payee watchlist hold did. Both count REAL payments; the
+ *   demo generator's payments (same simulated behaviour v2 was trained on) are shown apart, in one line.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -16,6 +19,7 @@ import StatCard from '../../components/common/StatCard.jsx';
 import LoadError from '../../components/common/LoadError.jsx';
 import Spinner from '../../components/common/Spinner.jsx';
 import { RiskBadge } from '../../components/common/Badges.jsx';
+import ScrollRegion from '../../components/common/ScrollRegion.jsx';
 
 const WINDOWS = [7, 30, 90];
 const LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -44,15 +48,15 @@ function Card({ title, subtitle, children, id }) {
   );
 }
 
-function AgreementMatrix({ agreement }) {
+function AgreementMatrix({ agreement, caption = 'Payments by ML risk band (rows) and rule-engine risk band (columns)', corner = 'ML ↓ / Rules →' }) {
   const max = Math.max(1, ...LEVELS.flatMap((a) => LEVELS.map((b) => agreement.matrix[a][b])));
   return (
-    <div className="overflow-x-auto">
+    <ScrollRegion label={`${caption} (scrolls sideways)`} className="overflow-x-auto">
       <table className="w-full min-w-[18rem] text-center text-sm tabular-nums">
-        <caption className="sr-only">Payments by ML risk band (rows) and rule-engine risk band (columns)</caption>
+        <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col" className="p-2 text-left text-xs font-medium text-gray-500">ML ↓ / Rules →</th>
+            <th scope="col" className="p-2 text-left text-xs font-medium text-gray-500">{corner}</th>
             {LEVELS.map((l) => <th key={l} scope="col" className="p-2 text-xs font-medium text-gray-500">{l}</th>)}
           </tr>
         </thead>
@@ -78,7 +82,124 @@ function AgreementMatrix({ agreement }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
+  );
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** TEJAS step 2b: the challenger model v2 next to v1 (real payments; demo apart). */
+function ChallengerSection({ challenger, bands }) {
+  const real = challenger.agreement.real;
+  const demo = challenger.agreement.demo;
+  const out = challenger.outcomes.real;
+  const version = challenger.modelVersions[0]?.modelVersion ?? 'v2';
+  return (
+    <Card
+      id="challenger-title"
+      title="Challenger model (v2) vs current model (v1)"
+      subtitle={`${version} also looks at who receives the money. It scores payments next to v1 but decides nothing, until an admin promotes it.`}
+    >
+      {real.payments === 0 ? (
+        <p className="text-sm text-gray-500">
+          No real payment has a challenger score in this period yet. Payments get one when the ML service runs v2 and the payee could be looked up.
+        </p>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div>
+            <AgreementMatrix agreement={real} corner="v2 ↓ / v1 →" caption="Real payments by v2 risk band (rows) and v1 risk band (columns)" />
+            <p className="mt-3 text-sm text-gray-600">
+              Same band on {share(real.agree, real.payments)} of {plural(real.payments, 'real payment')}. v2 rated {real.v2Higher} higher
+              and {real.v1Higher} lower; the scores differ by {real.meanAbsDifference} points on average.
+            </p>
+          </div>
+          <div>
+            <table className="w-full text-left text-sm tabular-nums">
+              <caption className="mb-2 text-left text-sm font-medium text-gray-900">Closed cases: which model alone would have flagged them (score ≥ {bands.highMin})</caption>
+              <thead className="text-xs text-gray-500">
+                <tr><th scope="col" className="py-1 font-medium" /><th scope="col" className="py-1 font-medium">v1</th><th scope="col" className="py-1 font-medium">v2</th></tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                <tr>
+                  <th scope="row" className="py-2 font-normal text-gray-700">Fraud confirmed ({out.confirmedFraud.total})</th>
+                  <td>{out.confirmedFraud.v1Flagged}</td><td>{out.confirmedFraud.v2Flagged}</td>
+                </tr>
+                <tr>
+                  <th scope="row" className="py-2 font-normal text-gray-700">False alarm ({out.falseAlarm.total})</th>
+                  <td>{out.falseAlarm.v1Flagged}</td><td>{out.falseAlarm.v2Flagged}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-gray-500">
+              More is better for confirmed fraud, fewer is better for false alarms. Only payments the current model sent to
+              analysts get cases, so this view favours v1.
+            </p>
+          </div>
+        </div>
+      )}
+      <p className="mt-4 text-xs text-gray-500" data-testid="challenger-demo">
+        Demo generator payments, not counted above: {demo.payments} compared
+        {demo.payments > 0 ? `, ${share(demo.agree, demo.payments)} in the same band` : ''}. They follow the simulated behaviour v2 was trained on, so they cannot show whether v2 works.
+      </p>
+
+      {challenger.disagreements.length > 0 && (
+        <ScrollRegion label="Biggest disagreements between v1 and v2 (scrolls sideways)" className={`${TABLE.wrapper} mt-4`}>
+          <table className={TABLE.table}>
+            <caption className="sr-only">Biggest disagreements between v1 and v2</caption>
+            <thead className={TABLE.thead}>
+              <tr>{['Payment', 'Amount', 'v1', 'v2', 'Decision', 'When'].map((h) => <th key={h} scope="col" className={TABLE.th}>{h}</th>)}</tr>
+            </thead>
+            <tbody className={TABLE.tbody}>
+              {challenger.disagreements.map((d) => (
+                <tr key={d.id} className={TABLE.tr}>
+                  <td className={TABLE.td}>
+                    <span className="font-medium text-gray-900">{d.publicId}</span>
+                    {d.demo && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">demo</span>}
+                    <span className="block text-xs text-gray-500">{d.merchantName}</span>
+                  </td>
+                  <td className={TABLE.td}>{formatCurrency(d.amount)}</td>
+                  <td className={`${TABLE.td} tabular-nums`}>{d.v1Score} · {d.v1Band}</td>
+                  <td className={`${TABLE.td} tabular-nums`}>{d.v2Score} · {d.v2Band}</td>
+                  <td className={TABLE.td}><RiskBadge level={d.riskLevel} /></td>
+                  <td className={TABLE.td}>{formatDate(d.timestamp)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollRegion>
+      )}
+    </Card>
+  );
+}
+
+/** TEJAS step 2b: payments to a watchlisted payee and how their cases ended (real payments; demo apart). */
+function WatchlistHoldSection({ hold }) {
+  const r = hold.real;
+  const closed = r.confirmedFraud + r.falseAlarm;
+  return (
+    <Card id="watchlist-title" title="Payee watchlist hold" subtitle="Payments to a payee on the fraud watchlist are held even when the model rates them low. Is it worth it?">
+      {r.payments === 0 ? (
+        <p className="text-sm text-gray-500">No real payment went to a watchlisted payee in this period.</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+          {[
+            ['Payments to a listed payee', r.payments],
+            ['Held only because of the list', r.raisedByHold],
+            ['Held / blocked / approved', `${r.held} / ${r.blocked} / ${r.approved}`],
+            ['Closed: fraud / false alarm', closed ? `${r.confirmedFraud} / ${r.falseAlarm}` : '—'],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-gray-500">{label}</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="mt-4 text-xs text-gray-500" data-testid="watchlist-demo">
+        Demo generator payments, not counted above: {hold.demo.payments}.
+        {closed > 0 && ` Of the real cases closed, ${share(r.confirmedFraud, closed)} were fraud.`}
+      </p>
+    </Card>
   );
 }
 
@@ -186,6 +307,9 @@ export default function ModelInsights() {
                     </div>
                   )}
                 </Card>
+
+                {data.challenger && <ChallengerSection challenger={data.challenger} bands={data.bands} />}
+                {data.watchlistHold && <WatchlistHoldSection hold={data.watchlistHold} />}
 
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Card id="fallback-title" title="When the rule engine took over" subtitle={`${data.engines.RULES} payments scored by the rules; ${data.engines.LEGACY} from before Phase 10`}>

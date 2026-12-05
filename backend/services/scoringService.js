@@ -131,6 +131,7 @@ export const scoreTransaction = async ({
       deviceReputation,
       velocity: behaviorProfile?.transactionVelocity ?? { perHour: 0, perDay: 0 },
       highRiskMerchants: effective.highRiskMerchants,
+      payeeSignals,                     // TEJAS step 2b: known → v2 payload, the challenger scores it too
     });
     prediction = await mlClient.predict(features, { requestId });
   } catch (err) {
@@ -197,6 +198,17 @@ export const scoreTransaction = async ({
       signals,
       shapBaseValue: prediction.baseValue,
       shapValues: describeContributions(prediction.contributions),
+      // TEJAS step 2b: the challenger model v2's opinion, stored for comparison only — it changes nothing above
+      ...(prediction.challenger ? { challenger: challengerOpinion(prediction.challenger) } : {}),
     },
   };
 };
+
+/** The stored form of the challenger's answer (Transaction.scoring.challenger). */
+export const challengerOpinion = (c) => ({
+  modelVersion: c.modelVersion,
+  mlScore: c.fraudScore,
+  fraudProbability: c.fraudProbability,
+  reasons: [...c.reasons],
+  reasonFeatures: [...c.reasonFeatures],
+});

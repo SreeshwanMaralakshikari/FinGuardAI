@@ -8,7 +8,15 @@
  *     • disagreements — the ML-scored payments where the two engines differed most;
  *     • influence — mean |SHAP| per input over recent ML-scored payments (what the model leaned on live);
  *     • outcomes  — closed cases by engine: fraud confirmed (RESOLVED) vs false alarm (DISMISSED), and how the
- *                   customer's "Was this you?" answers matched the analyst's decision.
+ *                   customer's "Was this you?" answers matched the analyst's decision;
+ *     • challenger — TEJAS step 2b: the challenger model v2 (+ payee signals) next to v1 on the same payments:
+ *                   band agreement, the biggest disagreements, and on closed cases which model would have flagged
+ *                   (score ≥ HIGH) the confirmed fraud and the false alarms;
+ *     • watchlistHold — payments to a watchlisted payee: how they were decided and how their cases ended (the
+ *                   live answer to the open question about the hold, TEJAS step 2b).
+ *   challenger and watchlistHold are split into REAL payments and DEMO payments (isSimulated, from the admin
+ *   generator): the generator follows the same simulated behaviour model v2 was trained on, so only real traffic
+ *   says whether v2 or the hold work.
  *   Only simple queries and $group stages are used (no $lookup / $abs / $ifNull), so the page also works on the
  *   MongoDB stand-in used by the tests; the arithmetic is done here, on small result sets.
  */
@@ -21,6 +29,8 @@ import { RISK_LEVELS } from '../utils/enums.js';
 export const DEFAULT_INSIGHT_DAYS = 30;
 const SAMPLE_LIMIT = 500;      // recent ML-scored payments used for influence and disagreements
 const DISAGREEMENT_LIMIT = 10;
+const ORIGINS = ['real', 'demo'];
+const originOf = (isSimulated) => (isSimulated === true ? 'demo' : 'real');
 
 const zeroMatrix = () => Object.fromEntries(RISK_LEVELS.map((ml) => [ml, Object.fromEntries(RISK_LEVELS.map((r) => [r, 0]))]));
 
@@ -71,6 +81,78 @@ export const meanAbsShap = (transactions) => {
 };
 
 /**
+ * TEJAS step 2b: v1 vs v2 band agreement per origin. `rows`: [{ v1, v2, isSimulated, count }].
+ * @returns {{ real: object, demo: object }} each { payments, agree, v2Higher, v1Higher, matrix (v2 rows × v1 columns),
+ *          meanAbsDifference }
+ */
+export const challengerAgreement = (rows, bands) => {
+  const out = {};
+  for (const origin of ORIGINS) {
+    const mine = rows.filter((r) => originOf(r.isSimulated) === origin && Number.isFinite(r.v1) && Number.isFinite(r.v2));
+    const { matrix, total, agree, mlHigher, rulesHigher } = bandAgreement(mine.map(({ v1, v2, count }) => ({ ml: v2, rule: v1, count })), bands);
+    const diff = mine.reduce((sum, { v1, v2, count }) => sum + Math.abs(v2 - v1) * count, 0);
+    out[origin] = {
+      payments: total, agree, v2Higher: mlHigher, v1Higher: rulesHigher, matrix,
+      meanAbsDifference: total ? Math.round((diff / total) * 10) / 10 : null,
+    };
+  }
+  return out;
+};
+
+/**
+ * TEJAS step 2b: closed cases on payments that both models scored — would each model alone have flagged them
+ * (own score ≥ HIGH)? Only HIGH+ payments get cases, so this compares the models on what v1's decision let
+ * analysts see, not on all fraud.
+ * @param {Array<{ status: string, tx: object }>} cases
+ */
+export const challengerOutcomes = (cases, bands) => {
+  const empty = () => ({
+    cases: 0,
+    confirmedFraud: { total: 0, v1Flagged: 0, v2Flagged: 0 },
+    falseAlarm: { total: 0, v1Flagged: 0, v2Flagged: 0 },
+  });
+  const out = { real: empty(), demo: empty() };
+  for (const { status, tx } of cases) {
+    const v1 = tx?.scoring?.mlScore;
+    const v2 = tx?.scoring?.challenger?.mlScore;
+    if (!Number.isFinite(v1) || !Number.isFinite(v2)) continue;
+    const bucket = out[originOf(tx.isSimulated)];
+    const kind = status === 'RESOLVED' ? bucket.confirmedFraud : bucket.falseAlarm;
+    bucket.cases += 1;
+    kind.total += 1;
+    if (v1 >= bands.highMin) kind.v1Flagged += 1;
+    if (v2 >= bands.highMin) kind.v2Flagged += 1;
+  }
+  return out;
+};
+
+/**
+ * TEJAS step 2b: payments to a watchlisted payee. `rows`: [{ isSimulated, status, hold, count }];
+ * `cases`: closed cases [{ status, tx }].
+ */
+export const watchlistHoldSummary = (rows, cases) => {
+  const empty = () => ({
+    payments: 0, raisedByHold: 0, held: 0, blocked: 0, approved: 0, confirmedFraud: 0, falseAlarm: 0,
+  });
+  const out = { real: empty(), demo: empty() };
+  for (const { isSimulated, status, hold, count } of rows) {
+    const b = out[originOf(isSimulated)];
+    b.payments += count;
+    if (hold === true) b.raisedByHold += count;
+    if (status === 'HELD') b.held += count;
+    else if (status === 'BLOCKED') b.blocked += count;
+    else if (status === 'APPROVED') b.approved += count;
+  }
+  for (const { status, tx } of cases) {
+    if (tx?.payeeSignals?.watchlisted !== true) continue;
+    const b = out[originOf(tx.isSimulated)];
+    if (status === 'RESOLVED') b.confirmedFraud += 1;
+    else b.falseAlarm += 1;
+  }
+  return out;
+};
+
+/**
  * @param {{ days?: number, now?: Date }} [options]
  */
 export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new Date() } = {}) => {
@@ -80,7 +162,11 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
   const inWindow = { timestamp: { $gte: since } };
   const mlInWindow = { ...inWindow, 'scoring.engine': 'ML' };
 
-  const [engineRows, fallbackRows, floorCount, pairRows, sample, closedCases] = await Promise.all([
+  const withChallenger = { ...mlInWindow, 'scoring.challenger.mlScore': { $exists: true } };
+  const [
+    engineRows, fallbackRows, floorCount, pairRows, sample, closedCases,
+    challengerRows, challengerVersions, challengerSample, watchRows,
+  ] = await Promise.all([
     TransactionModel.aggregate([{ $match: inWindow }, { $group: { _id: '$scoring.engine', count: { $sum: 1 } } }]),
     TransactionModel.aggregate([
       { $match: { ...inWindow, 'scoring.engine': 'RULES', 'scoring.fallbackReason': { $exists: true } } },
@@ -99,6 +185,24 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     FraudCaseModel.find({ status: { $in: ['RESOLVED', 'DISMISSED'] }, resolvedAt: { $gte: since } })
       .select('status transactionId')
       .lean(),
+    // TEJAS step 2b
+    TransactionModel.aggregate([
+      { $match: withChallenger },
+      { $group: { _id: { v1: '$scoring.mlScore', v2: '$scoring.challenger.mlScore', sim: '$isSimulated' }, count: { $sum: 1 } } },
+    ]),
+    TransactionModel.aggregate([
+      { $match: withChallenger },
+      { $group: { _id: '$scoring.challenger.modelVersion', count: { $sum: 1 } } },
+    ]),
+    TransactionModel.find(withChallenger)
+      .select('publicId amount merchantName riskLevel fraudScore status timestamp isSimulated scoring.mlScore scoring.challenger.mlScore')
+      .sort({ timestamp: -1, _id: -1 })
+      .limit(SAMPLE_LIMIT)
+      .lean(),
+    TransactionModel.aggregate([
+      { $match: { ...inWindow, 'payeeSignals.watchlisted': true } },
+      { $group: { _id: { sim: '$isSimulated', status: '$status', hold: '$scoring.watchlistHold' }, count: { $sum: 1 } } },
+    ]),
   ]);
 
   const engines = { ML: 0, RULES: 0, LEGACY: 0 };
@@ -137,7 +241,9 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
   // Outcomes of closed cases, by the engine that scored the payment, and against the customer's answer.
   const txIds = closedCases.map((c) => c.transactionId).filter(Boolean);
   const caseTx = txIds.length
-    ? await TransactionModel.find({ _id: { $in: txIds } }).select('scoring.engine customerResponse.answer').lean()
+    ? await TransactionModel.find({ _id: { $in: txIds } })
+      .select('scoring.engine customerResponse.answer isSimulated scoring.mlScore scoring.challenger.mlScore payeeSignals.watchlisted')
+      .lean()
     : [];
   const byId = new Map(caseTx.map((t) => [String(t._id), t]));
   const outcomes = { ML: { confirmed: 0, dismissed: 0 }, RULES: { confirmed: 0, dismissed: 0 }, LEGACY: { confirmed: 0, dismissed: 0 } };
@@ -148,6 +254,43 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     outcomes[t?.scoring?.engine ?? 'LEGACY'][key] += 1;
     answers[t?.customerResponse?.answer ?? 'NONE'][key] += 1;
   }
+
+  // TEJAS step 2b: the challenger model and the watchlist hold, real and demo payments apart
+  const casesWithTx = closedCases.map((c) => ({ status: c.status, tx: byId.get(String(c.transactionId)) }));
+  const challengerDisagreements = challengerSample
+    .map((t) => ({
+      id: t._id,
+      publicId: t.publicId,
+      amount: t.amount,
+      merchantName: t.merchantName,
+      timestamp: t.timestamp,
+      status: t.status,
+      riskLevel: t.riskLevel,
+      demo: t.isSimulated === true,
+      v1Score: t.scoring.mlScore,
+      v2Score: t.scoring.challenger.mlScore,
+      v1Band: riskLevelForScore(t.scoring.mlScore, bands),
+      v2Band: riskLevelForScore(t.scoring.challenger.mlScore, bands),
+    }))
+    .filter((d) => d.v1Band !== d.v2Band)
+    .sort((a, b) => Number(a.demo) - Number(b.demo) || Math.abs(b.v2Score - b.v1Score) - Math.abs(a.v2Score - a.v1Score))
+    .slice(0, DISAGREEMENT_LIMIT);
+  const challenger = {
+    modelVersions: challengerVersions
+      .filter(({ _id }) => _id)
+      .map(({ _id, count }) => ({ modelVersion: _id, payments: count }))
+      .sort((a, b) => b.payments - a.payments),
+    agreement: challengerAgreement(
+      challengerRows.map(({ _id, count }) => ({ v1: _id.v1, v2: _id.v2, isSimulated: _id.sim, count })),
+      bands,
+    ),
+    disagreements: challengerDisagreements,
+    outcomes: challengerOutcomes(casesWithTx, bands),
+  };
+  const watchlistHold = watchlistHoldSummary(
+    watchRows.map(({ _id, count }) => ({ isSimulated: _id.sim, status: _id.status, hold: _id.hold, count })),
+    casesWithTx,
+  );
 
   return {
     windowDays: days,
@@ -161,5 +304,7 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     influence: meanAbsShap(sample),
     outcomes,
     customerAnswers: answers,
+    challenger,
+    watchlistHold,
   };
 };

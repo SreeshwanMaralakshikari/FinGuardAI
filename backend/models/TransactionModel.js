@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import {
   PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES,
   SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES, SCORE_RULES,
+  ML_CHALLENGER_FEATURE_KEYS,
 } from '../utils/enums.js';
 
 const { Schema } = mongoose;
@@ -36,6 +37,19 @@ const shapValueSchema = new Schema(
   { _id: false }
 );
 
+// TEJAS step 2b: what the challenger model v2 (+ payee signals) would have scored. Comparison only: it never
+// changes the score, the decision or anything a customer sees (left out of every customer response).
+const challengerSchema = new Schema(
+  {
+    modelVersion:     { type: String, required: true, maxlength: 64 },
+    mlScore:          { type: Number, required: true, min: 0, max: 100 },
+    fraudProbability: { type: Number, required: true, min: 0, max: 1 },
+    reasons:          { type: [{ type: String, maxlength: 300 }], default: undefined },
+    reasonFeatures:   { type: [{ type: String, enum: [...ML_CHALLENGER_FEATURE_KEYS] }], default: undefined },
+  },
+  { _id: false }
+);
+
 // Phase 10: which engine produced the score, and the ML explanation when the model scored it.
 const scoringSchema = new Schema(
   {
@@ -51,6 +65,7 @@ const scoringSchema = new Schema(
     signals:          { type: [{ type: String, enum: [...ML_SIGNAL_TYPES] }], default: undefined },
     shapBaseValue:    { type: Number },
     shapValues:       { type: [shapValueSchema], default: undefined },
+    challenger:       { type: challengerSchema, default: undefined },      // TEJAS step 2b (engine ML only)
   },
   { _id: false }
 );

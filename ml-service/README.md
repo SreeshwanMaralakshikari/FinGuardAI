@@ -227,8 +227,8 @@ Caught at HIGH, by scenario: v1 → v2
 | Low-and-slow | 30 | 0.0 % | 3.3 % |
 
 v2 is better everywhere and has no more false alarms; v1 and v2 put 99.87 % of payments in the same risk level.
-Brier score 0.0020 (calibrated). The payee signals v2 uses most (mean |SHAP|): payee age, first payment to
-the payee, senders in 24 h.
+Brier score 0.0020 (calibrated). The payee signals v2 uses most (mean |SHAP|): first payment to the payee
+(0.35), payee age (0.35), senders in 24 h (0.26); the watchlist 0.
 
 **The payee rule's parts** (backend `PAYEE_RULE`, measured on all 769,782 payments; base fraud rate 0.65 %):
 

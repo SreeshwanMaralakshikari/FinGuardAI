@@ -8,7 +8,9 @@ import { submitTransactionRules, customerResponseRules } from '../validators/tra
 import { customerAlertsQueryRules, customerTransactionsQueryRules, customerTimelineQueryRules } from '../validators/queryValidators.js';
 import uploadMiddleware, { requireImageContent } from '../middleware/uploadMiddleware.js';
 import createAuditLog from '../utils/createAuditLog.js';
-import { processTransaction, buildTransactionResponse } from '../services/transactionService.js';
+import {
+  processTransaction, buildTransactionResponse, customerTransactionView, CUSTOMER_ALERT_TXN_FIELDS,
+} from '../services/transactionService.js';
 import { getMlClient } from '../services/scoringService.js';
 import { recordCustomerResponse, CustomerResponseError } from '../services/customerResponseService.js';
 import { buildDateRange } from '../utils/dateRange.js';
@@ -114,7 +116,8 @@ router.get(
 
     res.status(200).json({
       success: true,
-      data: { transaction, deviceReputation: deviceReputation ?? null },
+      // TEJAS step 2b: no challenger opinion and no other customers' payee numbers in the customer's view
+      data: { transaction: customerTransactionView(transaction), deviceReputation: deviceReputation ?? null },
     });
   })
 );
@@ -182,7 +185,7 @@ router.get(
     const alert = await FraudAlertModel.findOne({
       _id: req.params.id,
       userId: req.user._id,
-    }).populate('transactionId');
+    }).populate('transactionId', CUSTOMER_ALERT_TXN_FIELDS);   // TEJAS step 2b: not the whole stored payment
 
     if (!alert) {
       return res.status(404).json({ success: false, message: 'Fraud alert not found.' });
@@ -225,7 +228,7 @@ router.patch(
       return res.status(400).json({ success: false, message: 'This alert is no longer open.' });
     }
 
-    const populated = await FraudAlertModel.findById(updated._id).populate('transactionId');
+    const populated = await FraudAlertModel.findById(updated._id).populate('transactionId', CUSTOMER_ALERT_TXN_FIELDS);
     await createAuditLog(
       req.user._id,
       'CUSTOMER',

@@ -24,6 +24,16 @@ export const ML_FEATURE_KEYS = Object.freeze([
   'isNewCity', 'isNewDevice', 'isNewPaymentMethod', 'isUnusualHour', 'hourOfDay',
   'deviceReputationScore', 'deviceIsBlacklisted', 'isHighRiskMerchant', 'hasProfile', 'paymentMethod',
 ]);
+/**
+ * TEJAS step 2b: the five payee signals of the ML service's v2 contract (ml-service/app/features.py PAYEE_FEATURES).
+ * Sent next to the 15 keys above when the payee signals are known; the service then also scores the payment with
+ * the challenger model v2 (which decides nothing).
+ */
+export const ML_PAYEE_FEATURE_KEYS = Object.freeze([
+  'firstTimePayee', 'payeeAgeDays', 'sendersLast24h', 'payeeIsVpa', 'payeeWatchlisted',
+]);
+/** Every key of the v2 contract (v1 order, then the payee signals; paymentMethod stays among the v1 keys). */
+export const ML_CHALLENGER_FEATURE_KEYS = Object.freeze([...ML_FEATURE_KEYS, ...ML_PAYEE_FEATURE_KEYS]);
 /** Phase 10: why the rules scored a payment although ML was enabled (services/mlClient.js). */
 export const ML_FALLBACK_REASONS = Object.freeze([
   'TIMEOUT', 'UNAVAILABLE', 'AUTH', 'CONTRACT', 'INVALID_RESPONSE', 'COOLDOWN', 'ERROR',

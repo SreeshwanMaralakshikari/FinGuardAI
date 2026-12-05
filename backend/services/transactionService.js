@@ -142,6 +142,27 @@ export const buildTransactionResponse = (txn, alert) => ({
   payeeSignals: customerPayeeView(txn.payeeSignals),  // TEJAS D1: the customer's own view only
 });
 
+/**
+ * TEJAS step 2b: a stored transaction as the CUSTOMER may see it (GET /customer-api/transactions/:id). Everything
+ * the history detail shows, minus what belongs to the fraud team: the challenger model's opinion
+ * (scoring.challenger) and the payee signals about OTHER customers (how many people paid the payee, how much it
+ * received, its age) — the customer keeps only their own view (customerPayeeView), as on submit.
+ * @param {object} txn  Transaction document or lean object
+ */
+export const customerTransactionView = (txn) => {
+  const out = typeof txn?.toObject === 'function' ? txn.toObject() : { ...txn };
+  if (out.scoring?.challenger) {
+    const { challenger: _hidden, ...scoring } = out.scoring;
+    out.scoring = scoring;
+  }
+  if (out.payeeSignals !== undefined) out.payeeSignals = customerPayeeView(out.payeeSignals);
+  delete out.idempotencyKey;
+  return out;
+};
+
+/** Payment fields embedded in a customer's fraud alert (the alerts page shows no more). */
+export const CUSTOMER_ALERT_TXN_FIELDS = 'publicId amount merchantName merchantCategory paymentMethod timestamp status riskLevel fraudScore';
+
 /** C-01: the transaction this user already stored under `idempotencyKey`, with its alert. */
 const RULE_ALERT_TYPES = {
   velocity: 'VELOCITY_BREACH', amount: 'AMOUNT_ANOMALY', location: 'LOCATION_DEVIATION',

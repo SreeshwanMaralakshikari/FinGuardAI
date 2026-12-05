@@ -3,6 +3,52 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS D5, step 2b-2: challenger in shadow mode — backend and screens (5 Dec 2026)
+
+The backend now sends the five payee signals, so model v2 scores every payment next to v1. **v1 still decides**;
+v2's opinion is only stored and shown to analysts and admins for comparison. Promoting v2 is a later step.
+
+- **Payload** (`mlFeatureBuilder.buildPayeeFeatures`, `utils/enums.js` `ML_CHALLENGER_FEATURE_KEYS`): when the
+  payee signals are known, the 15 v1 inputs plus `firstTimePayee`, `payeeAgeDays`, `sendersLast24h`,
+  `payeeIsVpa`, `payeeWatchlisted` (20). Unknown payee → the plain v1 payload, as before. The 24-hour inflow is
+  never sent.
+- **Client** (`mlClient.js`): `parseChallenger` reads the extra block and drops it if anything is malformed (the
+  v1 answer is kept). If the ML service rejects the payee keys (an older service: 422), the client retries once
+  without them and sends v1 payloads for 30 minutes (`PAYEE_RETRY_MS`), so a version mismatch never turns into
+  rule-engine fallbacks.
+- **Storage** (`TransactionModel.scoring.challenger`): model version, score, probability, reasons and reason
+  features. It does not change the final score, risk level or status.
+- **Privacy fix (my mistake in step 1):** the customer payment detail (`GET /customer-api/transactions/:id`)
+  returned the whole stored payment, including the payee's senders in 24 h and 24-hour inflow (other
+  customers' activity), and the customer alert detail/acknowledge routes populated the whole payment too.
+  Now: `transactionService.customerTransactionView` (customer payee view, no challenger, no idempotency key)
+  and `CUSTOMER_ALERT_TXN_FIELDS` (only the fields the alert screen shows). Tests check both.
+- **Analyst view** (`MlExplanation.jsx`): one line under the ML explanation — what the challenger would give and
+  its three main reasons, saying it does not decide. Customers never see it.
+- **Model Insights** (`modelInsightsService.js`, `ModelInsights.jsx`): "Challenger model (v2) vs current model
+  (v1)": band agreement matrix, who rated higher, mean score difference, closed cases (which model alone would
+  have flagged confirmed fraud / false alarms), biggest disagreements. "Payee watchlist hold": payments to a
+  listed payee, how many were held only because of the list, held/blocked/approved, closed cases fraud vs false
+  alarm — the live data for open decision 10. **Real and demo-generator payments are counted separately**
+  (`isSimulated`); the demo ones follow the simulation v2 was trained on, so they cannot show whether v2 works.
+- **Model Card** (`/model`): new section "Challenger model fg-xgb-2.0.0 (being compared, not deciding)" — test
+  results side by side, scam types, payee input importance. A test checks every number against
+  `model_meta_v2.json`, `metrics_v2.json` and `model_comparison.json`.
+- **Tests read `MONGO_URI_TEST` from `backend/.env`** (`tests/env.js`, only that one key, only when not already
+  set), so the PowerShell `$env:MONGO_URI_TEST = ...` line is no longer needed. `setup.js` still refuses any
+  database whose name does not contain "test".
+- **Accessibility:** the new tables and the two older Model Card tables (results, calibration — the calibration
+  table was wider than a 375 px screen) are `ScrollRegion`s, keyboard-scrollable on phones (axe
+  scrollable-region-focusable). Browser check: submit, history, analyst detail, Model Insights, Model Card at
+  1280 / 375 px, light and dark — 20 screens, no axe violations, no sideways page scroll.
+- **Checked end to end** with the real ML service (gunicorn, both models) and the backend scoring code: a scam
+  payment → v1 2 (LOW), challenger 5; a payment to a watchlisted mule → v1 0, final 60 HIGH by the watchlist
+  hold, challenger 2; a regular shop → 0 / 0; unknown payee → v1 payload, no challenger, no fallback.
+- Tests: backend `tejas.challenger.units` (28), `tejas.challenger.api` (8, MongoDB); `ml.units` and
+  `tejas.payeeScoring.units` updated for the new payload. Backend 741. Frontend `tejas.challenger` (7);
+  `round4b` counts one more "68 %" cell (the new table) — 665. ML service: README payee SHAP order corrected
+  (no code change, 158).
+
 ## TEJAS D5, step 2b-1: model v2 (challenger) with payee signals — ML service only (3 Dec 2026)
 
 Model v2 learns from who receives the money. It runs **next to** v1 and decides nothing; the backend starts

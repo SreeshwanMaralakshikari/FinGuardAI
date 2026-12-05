@@ -3,6 +3,8 @@
  * @description R4-09: the facts on the public model card (/model), copied from the ML service's own reports:
  *   ml-service/model/model_meta.json, ml-service/reports/metrics.json and ml-service/reports/rule_floor_metrics.json.
  *   A frontend test compares these numbers with those files, so a retrained model cannot leave a stale card.
+ *   TEJAS step 2b: the CHALLENGER_* facts come from model/model_meta_v2.json, reports/metrics_v2.json and
+ *   reports/model_comparison.json (the challenger model v2, which runs next to v1 without deciding).
  */
 export const MODEL = Object.freeze({
   version: 'fg-xgb-1.1.0',
@@ -67,4 +69,38 @@ export const IMPORTANCE = Object.freeze([
   { feature: 'isUnusualHour',         label: 'Unusual hour for this customer',  value: 0.0896 },
   { feature: 'isNewPaymentMethod',    label: 'New payment method',              value: 0.0009 },
   { feature: 'deviceIsBlacklisted',   label: 'Device blacklisted',              value: 0 },
+]);
+
+// ─── TEJAS step 2b: the challenger model v2 (+ payee signals), compared on the same test set ───────────────
+export const CHALLENGER = Object.freeze({
+  version: 'fg-xgb-2.0.0',
+  trainedAt: '2026-12-03',
+  trees: 247,
+  inputs: 20,
+  modelColumns: 23,
+  sameRiskLevelShare: 0.99872,   // v1 and v2 put this share of test payments in the same risk band
+});
+
+export const CHALLENGER_METRICS = Object.freeze({
+  rocAuc: 0.9386, prAuc: 0.7976, brier: 0.001963, high: { precision: 0.915, recall: 0.7097, fp: 47 }, mediumFlaggedShare: 0.00564,
+});
+
+/** Held or blocked (score ≥ 50) per scenario: v1 vs v2, same test payments. */
+export const CHALLENGER_SCENARIOS = Object.freeze([
+  { key: 'social_engineering', label: 'Social engineering', payments: 41,  v1: 0.0244, v2: 0.1951 },
+  { key: 'sim_swap',           label: 'SIM swap',           payments: 55,  v1: 0.8727, v2: 0.9273 },
+  { key: 'mule_cashout',       label: 'Mule cash-out',      payments: 53,  v1: 0.434,  v2: 0.4717 },
+  { key: 'new_account_fraud',  label: 'New-account fraud',  payments: 124, v1: 0.7984, v2: 0.8226 },
+  { key: 'account_takeover',   label: 'Account takeover',   payments: 131, v1: 0.8855, v2: 0.9084 },
+  { key: 'card_testing',       label: 'Card testing',       payments: 233, v1: 0.9056, v2: 0.9099 },
+  { key: 'low_and_slow',       label: 'Low-and-slow',       payments: 30,  v1: 0,      v2: 0.0333 },
+]);
+
+/** Mean |SHAP| of the five payee inputs in v2 (test set). */
+export const CHALLENGER_PAYEE_IMPORTANCE = Object.freeze([
+  { feature: 'firstTimePayee',   label: 'First payment to this payee',    value: 0.3489 },
+  { feature: 'payeeAgeDays',     label: 'How new the payee is',           value: 0.3456 },
+  { feature: 'sendersLast24h',   label: 'Different senders in 24 hours',  value: 0.2638 },
+  { feature: 'payeeIsVpa',       label: 'Payee is a UPI ID',              value: 0.1272 },
+  { feature: 'payeeWatchlisted', label: 'Payee on the fraud watchlist',   value: 0 },
 ]);

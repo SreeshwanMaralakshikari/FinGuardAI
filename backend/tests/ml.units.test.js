@@ -176,8 +176,9 @@ describe('buildMlFeatures', () => {
 describe('parsePrediction', () => {
   it('accepts a valid answer and keeps only the known fields', () => {
     const out = parsePrediction({ ...mlAnswer(), extra: 'ignored' });
-    expect(Object.keys(out)).toEqual(['modelVersion', 'fraudProbability', 'fraudScore', 'baseValue', 'contributions', 'reasons', 'reasonFeatures']);
+    expect(Object.keys(out)).toEqual(['modelVersion', 'fraudProbability', 'fraudScore', 'baseValue', 'contributions', 'reasons', 'reasonFeatures', 'challenger']);
     expect(out.contributions).toHaveLength(15);
+    expect(out.challenger).toBeNull(); // TEJAS step 2b: no challenger block in a v1 answer
   });
 
   const bad = (mutate) => { const a = mlAnswer(); mutate(a); return a; };

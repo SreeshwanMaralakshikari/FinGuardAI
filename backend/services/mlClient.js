@@ -20,11 +20,17 @@
  *   start — a warm service answers /health at once) and nothing has answered since it began, predict() does
  *   not wait for its own timeout: it skips straight to the rules with COOLDOWN.
  *
+ *   TEJAS step 2b (champion / challenger): a payload with the five payee signals is also scored by the challenger
+ *   model v2; its answer comes in an optional `challenger` block that is validated separately — a missing or
+ *   malformed block only drops v2's opinion, never v1's score. An ML service from before step 2b answers such a
+ *   payload with 422: the client then retries once at once without the payee keys and sends v1 payloads only for
+ *   PAYEE_RETRY_MS, so payments keep being scored by the model.
+ *
  *   Error codes (stored as Transaction.scoring.fallbackReason):
  *     TIMEOUT · UNAVAILABLE (network error / 5xx) · AUTH (401) · CONTRACT (422) ·
  *     INVALID_RESPONSE (answer failed validation) · COOLDOWN (skipped while the service wakes) · ERROR
  */
-import { ML_FEATURE_KEYS, ML_FALLBACK_REASONS } from '../utils/enums.js';
+import { ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_PAYEE_FEATURE_KEYS, ML_CHALLENGER_FEATURE_KEYS } from '../utils/enums.js';
 
 export { ML_FALLBACK_REASONS };
 
@@ -34,6 +40,13 @@ export const WARM_IDLE_MS = 10 * 60_000;  // Render sleeps after 15 min; nothing
 const MAX_REASONS = 10;
 const MAX_TEXT = 300;
 const FEATURE_SET = new Set(ML_FEATURE_KEYS);
+const CHALLENGER_FEATURE_SET = new Set(ML_CHALLENGER_FEATURE_KEYS);
+export const PAYEE_RETRY_MS = 30 * 60_000;   // after a 422 on payee keys (older ML service): v1 payloads only
+
+const hasPayeeKeys = (features) => ML_PAYEE_FEATURE_KEYS.some((k) => k in (features ?? {}));
+const withoutPayeeKeys = (features) => Object.fromEntries(
+  Object.entries(features).filter(([k]) => !ML_PAYEE_FEATURE_KEYS.includes(k)),
+);
 const COOLDOWN_CODES = new Set(['TIMEOUT', 'UNAVAILABLE', 'AUTH', 'INVALID_RESPONSE']);
 
 export class MlScoringError extends Error {
@@ -52,6 +65,22 @@ const discardBody = async (res) => {
   try { await res.body?.cancel(); } catch { /* already consumed or closed */ }
 };
 const isShortString = (v, max = MAX_TEXT) => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/**
+ * TEJAS step 2b: the challenger block, validated like the main answer, or null (absent or malformed — v2's
+ * opinion is simply not stored; it must never cost v1's score).
+ */
+export const parseChallenger = (block) => {
+  if (!block || typeof block !== 'object' || Array.isArray(block)) return null;
+  const { modelVersion, fraudProbability, fraudScore, reasons, reasonFeatures } = block;
+  if (!isShortString(modelVersion, 64)) return null;
+  if (!isFiniteNumber(fraudProbability) || fraudProbability < 0 || fraudProbability > 1) return null;
+  if (!Number.isInteger(fraudScore) || fraudScore < 0 || fraudScore > 100) return null;
+  if (!Array.isArray(reasons) || reasons.length > MAX_REASONS || !reasons.every((r) => isShortString(r))) return null;
+  if (!Array.isArray(reasonFeatures) || reasonFeatures.length !== reasons.length
+    || !reasonFeatures.every((f) => CHALLENGER_FEATURE_SET.has(f))) return null;
+  return { modelVersion, fraudProbability, fraudScore, reasons: [...reasons], reasonFeatures: [...reasonFeatures] };
+};
 
 /**
  * Validate the /predict answer; return only the fields the backend uses. Throws INVALID_RESPONSE.
@@ -87,6 +116,7 @@ export const parsePrediction = (body) => {
     contributions: contributions.map(({ feature, value, shap }) => ({ feature, value, shap })),
     reasons: [...reasons],
     reasonFeatures: [...reasonFeatures],
+    challenger: parseChallenger(body.challenger),   // TEJAS step 2b: null when absent or malformed
   };
 };
 
@@ -107,6 +137,7 @@ export const createMlClient = ({
   let wakeInFlight = null;
   let wakeStartedAt = 0;
   let lastContactAt = 0;                   // last time the service answered (predict or /health)
+  let payeeOffUntil = 0;                   // TEJAS step 2b: older ML service → v1 payloads until then
   const state = { lastSuccessAt: null, lastFailureAt: null, lastFailureCode: null, modelVersion: null };
 
   const headers = (requestId) => ({
@@ -159,7 +190,21 @@ export const createMlClient = ({
    * @param {Record<string, number|string>} features  from buildMlFeatures
    * @param {{ requestId?: string }} [options]
    */
-  const predict = async (features, { requestId } = {}) => {
+  const predict = async (features, options = {}) => {
+    if (hasPayeeKeys(features) && now() < payeeOffUntil) return predictOnce(withoutPayeeKeys(features), options);
+    try {
+      return await predictOnce(features, options);
+    } catch (err) {
+      if (!(err instanceof MlScoringError) || err.code !== 'CONTRACT' || !hasPayeeKeys(features)) throw err;
+      // An ML service from before TEJAS step 2b does not know the payee keys: score with v1 now, and stop sending
+      // them for a while (a deploy of the new service is picked up after PAYEE_RETRY_MS).
+      payeeOffUntil = now() + PAYEE_RETRY_MS;
+      logger.warn('[mlClient] ML service rejected the payee signals (older service?) — sending v1 payloads for 30 min');
+      return predictOnce(withoutPayeeKeys(features), options);
+    }
+  };
+
+  const predictOnce = async (features, { requestId } = {}) => {
     if (now() < cooldownUntil) throw new MlScoringError('COOLDOWN', 'ML service is cooling down after a failure');
     if (wakeInFlight && now() - wakeStartedAt > WAKE_SKIP_AFTER_MS && lastContactAt < wakeStartedAt) {
       throw new MlScoringError('COOLDOWN', 'ML service is still starting up');

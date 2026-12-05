@@ -8,7 +8,11 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { PublicHeader, PublicFooter } from '../../components/landing/PublicChrome.jsx';
-import { MODEL, DATASET, METRICS, SCENARIOS, CALIBRATION, IMPORTANCE } from '../../components/modelcard/modelFacts.js';
+import ScrollRegion from '../../components/common/ScrollRegion.jsx';
+import {
+  MODEL, DATASET, METRICS, SCENARIOS, CALIBRATION, IMPORTANCE,
+  CHALLENGER, CHALLENGER_METRICS, CHALLENGER_SCENARIOS, CHALLENGER_PAYEE_IMPORTANCE,
+} from '../../components/modelcard/modelFacts.js';
 
 const pct = (v, digits = 0) => `${(v * 100).toFixed(digits)} %`;
 const num = (v) => v.toLocaleString('en-IN');
@@ -111,7 +115,7 @@ export default function ModelCard() {
         </Section>
 
         <Section id="results" title="How well it works">
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+          <ScrollRegion label="Test-set results (scrolls sideways)" className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Test-set results of the ML model, the model with the policy floor, and the rule engine</caption>
               <thead className="bg-gray-50 text-gray-600">
@@ -130,7 +134,7 @@ export default function ModelCard() {
                 <tr><th scope="row" className="px-4 py-2.5 font-normal">Payments that raise an alert (MEDIUM or above)</th><td className="px-4">{pct(METRICS.ml.medium.flaggedShare, 2)}</td><td className="px-4">{pct(METRICS.floor.medium.flaggedShare, 2)}</td><td className="px-4">{pct(METRICS.rules.medium.flaggedShare, 2)}</td></tr>
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
           <p className="text-sm text-gray-600">
             The live system adds a policy floor: a merchant on the admin&apos;s high-risk list, a blacklisted device or an
             amount above the high-value limit always raises an alert when the rules rate it MEDIUM. It does not change
@@ -154,7 +158,7 @@ export default function ModelCard() {
             Mostly yes. Payments the model gives 75 % or more were fraud {pct(CALIBRATION[4].observed, 1)} of the time
             (Brier score {METRICS.ml.brier}).
           </p>
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+          <ScrollRegion label="Calibration on the test set (scrolls sideways)" className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
             <table className="w-full text-left text-sm tabular-nums">
               <caption className="sr-only">Calibration on the test set</caption>
               <thead className="bg-gray-50 text-gray-600">
@@ -176,7 +180,7 @@ export default function ModelCard() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         </Section>
 
         <Section id="inputs" title="What the model looks at">
@@ -215,17 +219,60 @@ export default function ModelCard() {
         <Section id="limits" title="Limitations">
           <ul className="list-disc space-y-2 pl-5">
             <li>The numbers come from simulated data designed by the project team. They show the method works; they are not a measurement on real bank traffic, and part of the gap between model and rules is built into the scenarios.</li>
-            <li>Social engineering and low-and-slow fraud are close to invisible to both engines.</li>
+            <li>Social engineering and low-and-slow fraud are close to invisible to both engines (the challenger model below catches about one scam payment in five in testing).</li>
             <li>On its own the model treats a casino payment or a very large payment from a known device as normal; the policy floor covers this in the live system.</li>
             <li>The model is static. It does not learn from analysts&apos; decisions until it is retrained.</li>
           </ul>
+        </Section>
+
+        <Section id="challenger" title={`Challenger model ${CHALLENGER.version} (being compared, not deciding)`}>
+          <p>
+            A second model is trained on the same payments with the same settings, plus five facts about who receives the
+            money: is this the customer&apos;s first payment to the payee, how new the payee is, how many different people
+            paid it in the last 24 hours, whether it is a UPI ID or a merchant, and whether it is on the fraud watchlist.
+            In the live system it scores every payment next to {MODEL.version}, but its score changes nothing: analysts and
+            admins see it for comparison, customers never do.
+          </p>
+          <ScrollRegion label="Current model and challenger model on the same test set (scrolls sideways)" className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+            <table className="w-full text-left text-sm tabular-nums">
+              <caption className="sr-only">Current model and challenger model on the same test set</caption>
+              <thead className="bg-gray-50 text-gray-600">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-medium">Test set</th>
+                  <th scope="col" className="px-4 py-3 font-medium">{MODEL.version} (deciding)</th>
+                  <th scope="col" className="px-4 py-3 font-medium">{CHALLENGER.version}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                <tr><th scope="row" className="px-4 py-2.5 font-normal">PR-AUC</th><td className="px-4">{METRICS.ml.prAuc.toFixed(3)}</td><td className="px-4">{CHALLENGER_METRICS.prAuc.toFixed(3)}</td></tr>
+                <tr><th scope="row" className="px-4 py-2.5 font-normal">Fraud held or blocked (recall at HIGH)</th><td className="px-4">{pct(METRICS.ml.high.recall)}</td><td className="px-4">{pct(CHALLENGER_METRICS.high.recall)}</td></tr>
+                <tr><th scope="row" className="px-4 py-2.5 font-normal">Holds and blocks that were fraud (precision)</th><td className="px-4">{pct(METRICS.ml.high.precision)}</td><td className="px-4">{pct(CHALLENGER_METRICS.high.precision)}</td></tr>
+                <tr><th scope="row" className="px-4 py-2.5 font-normal">Honest payments held or blocked</th><td className="px-4">{METRICS.ml.high.fp}</td><td className="px-4">{CHALLENGER_METRICS.high.fp}</td></tr>
+              </tbody>
+            </table>
+          </ScrollRegion>
+          <ul className="space-y-1 text-sm" aria-label="Held or blocked by type of fraud, current model then challenger">
+            {CHALLENGER_SCENARIOS.map((s) => (
+              <li key={s.key} className="flex justify-between gap-4 border-b border-gray-100 py-1.5">
+                <span>{s.label} <span className="text-gray-500">({s.payments} payments)</span></span>
+                <span className="tabular-nums">{pct(s.v1)} → <span className="font-semibold text-gray-900">{pct(s.v2)}</span></span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-sm text-gray-600">
+            The two models put {pct(CHALLENGER.sameRiskLevelShare, 1)} of test payments in the same risk band. The payee facts
+            it leans on most are {CHALLENGER_PAYEE_IMPORTANCE[0].label.toLowerCase()} and {CHALLENGER_PAYEE_IMPORTANCE[1].label.toLowerCase()}.
+            It gives the watchlist no weight (too few listed payments to learn from); a watchlisted payee is held by policy instead.
+            Whether it replaces the current model is decided on live comparisons, not on these simulated numbers.
+          </p>
         </Section>
 
         <Section id="system" title="How FinGuardAI uses it">
           <ul className="list-disc space-y-2 pl-5">
             <li>The score is turned into a decision with the admin&apos;s risk bands: below 25 approve, 25–49 approve with an alert, 50–74 hold for an analyst, 75 and above block.</li>
             <li>The rule engine always runs as well. If the model does not answer within 2.5 seconds, or answers wrongly, the rule engine&apos;s score is used and the reason is stored.</li>
-            <li>A policy floor makes sure admin policy (high-risk merchants, blacklisted devices, high-value amounts) always raises an alert.</li>
+            <li>A policy floor makes sure admin policy (high-risk merchants, blacklisted devices, high-value amounts) always raises an alert, and a payment to a payee on the fraud watchlist is always held.</li>
+            <li>The challenger model scores every payment as well; its score is stored for comparison on the admin&apos;s Model insights page and never changes a decision.</li>
           </ul>
           <p className="text-sm">
             <Link to="/" className="font-medium text-primary-700 underline-offset-2 hover:underline">Back to the home page</Link>

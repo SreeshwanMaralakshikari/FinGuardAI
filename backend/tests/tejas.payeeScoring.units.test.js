@@ -246,12 +246,14 @@ describe('scoreTransaction — watchlist hold with the ML model on', () => {
     expect(plainScoring({ engine: 'ML', ruleScore: 35, mlScore: 2, ruleFloor: true })).not.toHaveProperty('watchlistHold');
   });
 
-  it('the payee signals never reach the model v1 contract (15 features, no payee fields)', async () => {
+  it('step 2b: known payee signals go to the service as the v2 payload (15 v1 keys + 5 payee keys); unknown → v1', async () => {
     const client = fakeClient({ fraudScore: 2, reasons: [], reasonFeatures: [] });
     await score(client);
     const [features] = client.predict.mock.calls[0];
-    expect(Object.keys(features)).toHaveLength(15);
-    expect(Object.keys(features).some((k) => /payee/i.test(k))).toBe(false);
+    expect(Object.keys(features)).toHaveLength(20);
+    expect(features).toMatchObject({ firstTimePayee: 0, payeeAgeDays: 90, sendersLast24h: 1, payeeIsVpa: 1, payeeWatchlisted: 1 });
+    await score(client, null);
+    expect(Object.keys(client.predict.mock.calls[1][0])).toHaveLength(15);
   });
 });
 

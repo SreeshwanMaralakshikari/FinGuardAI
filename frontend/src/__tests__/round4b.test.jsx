@@ -38,7 +38,7 @@ describe('model card (R4-09)', () => {
     }
     expect(screen.getByText(/never sees a name, gender, age, religion, caste/)).toBeInTheDocument();
     expect(screen.getByText(/Real banking decisions/)).toBeInTheDocument();
-    expect(screen.getAllByText('68 %', { selector: 'td' })).toHaveLength(2); // ML alone and ML + policy floor
+    expect(screen.getAllByText('68 %', { selector: 'td' })).toHaveLength(3); // ML alone, ML + policy floor, and v1 next to v2 (TEJAS 2b)
   });
 
   it('every number matches the ML service\'s own reports (when the ml-service folder is present)', () => {
