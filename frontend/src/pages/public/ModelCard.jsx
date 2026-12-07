@@ -269,7 +269,7 @@ export default function ModelCard() {
 
         <Section id="system" title="How FinGuardAI uses it">
           <ul className="list-disc space-y-2 pl-5">
-            <li>The score is turned into a decision with the admin&apos;s risk bands: below 25 approve, 25–49 approve with an alert, 50–74 hold for an analyst, 75 and above block.</li>
+            <li>The score is turned into a decision with the admin&apos;s risk bands: below 25 approve, 25–49 ask the customer for a one-time security code (approved with the right code; blocked and sent to an analyst after 3 wrong codes), 50–74 hold for an analyst, 75 and above block.</li>
             <li>The rule engine always runs as well. If the model does not answer within 2.5 seconds, or answers wrongly, the rule engine&apos;s score is used and the reason is stored.</li>
             <li>A policy floor makes sure admin policy (high-risk merchants, blacklisted devices, high-value amounts) always raises an alert, and a payment to a payee on the fraud watchlist is always held.</li>
             <li>The challenger model scores every payment as well; its score is stored for comparison on the admin&apos;s Model insights page and never changes a decision.</li>

@@ -104,11 +104,13 @@ describe('what customers and analysts see', () => {
   });
 
   it('customer fraud-alert detail and acknowledge embed only the payment fields the alerts page shows', async () => {
-    useModel(30);                                                      // MEDIUM: approved with an OPEN alert
+    useModel(30);                                                      // MEDIUM: an OPEN alert
     const c = await customer();
     const submitted = await pay(c.agent, txn());
-    expect(submitted.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'APPROVED' });
+    expect(submitted.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP' });
     const alertId = submitted.body.data.fraudAlert.id;
+    // TEJAS D3: a payment waiting for its code cannot be acknowledged; treat this one as an older, approved MEDIUM payment
+    await TransactionModel.updateOne({ _id: submitted.body.data.id }, { $set: { status: 'APPROVED' } });
 
     const detail = await c.agent.get(`/customer-api/fraud-alerts/${alertId}`);
     expect(detail.status).toBe(200);

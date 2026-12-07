@@ -10,8 +10,8 @@
  * from APPROVED, LOW-risk transactions only.
  *   • HELD / BLOCKED (suspected fraud) must never become "usual" — runtime
  *     showed HELD → APPROVED → APPROVED-without-alert for the same ₹60,000 buy.
- *   • MEDIUM transactions are also APPROVED (there is no OTP step), but they
- *     are suspicious by definition: an attacker's new device + new city scores
+ *   • MEDIUM transactions can also end APPROVED (TEJAS D3: after the customer's
+ *     security code; before D3 without any check), but they are suspicious by definition: an attacker's new device + new city scores
  *     MEDIUM, and learning from it made the identical repeat score 0. They
  *     stay out of the baseline, so every repeat is scored MEDIUM again.
  *

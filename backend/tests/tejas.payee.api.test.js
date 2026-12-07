@@ -266,7 +266,7 @@ describe('step 2: payee signals in the score', () => {
     }
     const fourth = await customer('m4');
     const res = await pay(fourth.agent, txn({ payeeVpa: MULE, amount: 400 }));
-    expect(res.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'APPROVED', reasons: [MULE_REASON] });
+    expect(res.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP', reasons: [MULE_REASON] });
     expect((await FraudAlertModel.findById(res.body.data.fraudAlert.id).lean()).alertType).toBe('PAYEE_RISK');
     expect(JSON.stringify(res.body.data)).not.toMatch(/sendersLast24h|inflowLast24h/); // the customer view stays minimal
     expect((await TransactionModel.findById(res.body.data.id).lean()).payeeSignals).toMatchObject({ sendersLast24h: 3, payeeAgeDays: 0 });
@@ -276,7 +276,7 @@ describe('step 2: payee signals in the score', () => {
     const c = await customer('fl');
     for (let i = 0; i < 2; i += 1) expect((await pay(c.agent, txn({ amount: 1000 }))).body.data.riskLevel).toBe('LOW'); // avg ₹1,000
     const toPerson = await pay(c.agent, txn({ amount: 3500, payeeVpa: 'new.friend77@okaxis', merchantName: 'New Friend' }));
-    expect(toPerson.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'APPROVED' });
+    expect(toPerson.body.data).toMatchObject({ fraudScore: 25, riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP' });
     expect(toPerson.body.data.reasons).toContain('First payment to this UPI ID, and the amount ₹3,500 is much larger than this customer usually pays');
     expect((await FraudAlertModel.findById(toPerson.body.data.fraudAlert.id).lean()).alertType).toBe('COMPOSITE'); // amount + payee
 

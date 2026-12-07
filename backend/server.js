@@ -17,6 +17,7 @@
  *      (E-17, config/db.js ensureIndexes) — the server still starts. On an existing database
  *      run `npm run db:sync-indexes` once after an upgrade (OPS: new unique / TTL indexes, dropped indexes)
  *  10. Phase 10: the scoring engine is logged and a sleeping ML service is woken in the background
+ *  11. TEJAS D3: once a minute, security checks that timed out are ended (stepUpService.expireDueStepUps)
  * @phase Phase 2 spec → Phase 9 (production implementation)
  */
 import './config/loadEnv.js'; // ⚠️ keep first — see config/loadEnv.js
@@ -34,6 +35,7 @@ import { socketAuthMiddleware } from './utils/socketAuth.js';
 import { registerProcessErrorHandlers } from './utils/processHandlers.js';
 import { getMlSettings } from './config/mlSettings.js';
 import { getMlClient } from './services/scoringService.js';
+import { expireDueStepUps } from './services/stepUpService.js';
 
 const PORT = Number(process.env.PORT) || 5000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -93,6 +95,18 @@ const createSocketServer = (httpServer) => {
 let httpServer = null;
 let io = null;
 let isShuttingDown = false;
+let stepUpSweep = null;
+
+/** TEJAS D3: end the security checks that timed out, once a minute (reads also end them on demand). */
+const STEP_UP_SWEEP_MS = 60_000;
+const startStepUpSweep = () => {
+  stepUpSweep = setInterval(() => {
+    expireDueStepUps()
+      .then((n) => { if (n > 0) console.log(`[Server] ${n} security check(s) timed out; payment(s) cancelled`); })
+      .catch((err) => console.error('[Server] security-check sweep failed:', err.message));
+  }, STEP_UP_SWEEP_MS);
+  stepUpSweep.unref(); // never keeps the process alive on its own
+};
 
 /**
  * Stop accepting work, let in-flight requests finish, close sockets and the
@@ -104,6 +118,7 @@ const shutdown = (reason, exitCode = 0) => {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`[Server] ${reason} — shutting down gracefully`);
+  if (stepUpSweep) clearInterval(stepUpSweep);
 
   const forceExit = setTimeout(() => {
     console.error('[Server] Forced exit after timeout');
@@ -147,6 +162,7 @@ const start = async () => {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] FinGuardAI API listening on port ${PORT} (${describeEnvironment()})`);
     logScoringEngine();
+    startStepUpSweep();
   });
 };
 

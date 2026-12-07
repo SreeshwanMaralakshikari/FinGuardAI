@@ -174,12 +174,12 @@ describe('ML engine in processTransaction', () => {
 });
 
 describe('rule floor and request id in the real pipeline', () => {
-  it('a casino payment the model rates 0 is stored as MEDIUM (approved, alert) with ruleFloor and mlScore', async () => {
+  it('a casino payment the model rates 0 is stored as MEDIUM (security check, alert) with ruleFloor and mlScore', async () => {
     fake.respondWith(() => ({ body: mlAnswer({ fraudScore: 0, fraudProbability: 0.002, reasons: [], reasonFeatures: [], top: { amount: -0.3 } }) }));
     const { user } = await seedUser();
     const { transaction, alert } = await submit(user, { merchantCategory: 'CASINO', merchantName: 'Lucky Star' });
 
-    expect(transaction).toMatchObject({ fraudScore: 35, riskLevel: 'MEDIUM', recommendedAction: 'OTP', status: 'APPROVED' });
+    expect(transaction).toMatchObject({ fraudScore: 35, riskLevel: 'MEDIUM', recommendedAction: 'OTP', status: 'PENDING_STEP_UP' });
     expect(transaction.reasons).toEqual(['High-risk merchant category detected: CASINO']);
     const stored = await TransactionModel.findById(transaction._id).lean();
     expect(stored.scoring).toMatchObject({ engine: 'ML', mlScore: 0, ruleScore: 35, ruleFloor: true, signals: ['HIGH_RISK_MERCHANT'] });

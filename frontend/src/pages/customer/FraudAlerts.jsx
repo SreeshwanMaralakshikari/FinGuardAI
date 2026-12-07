@@ -11,8 +11,11 @@
  *   "Acknowledge" -> PATCH /customer-api/fraud-alerts/:id/acknowledge; HIGH / CRITICAL alerts are the fraud
  *   team's and have no button; an acknowledged alert is no longer counted as open).
  *   A-02: a "Timeline" tab shows GET /customer-api/timeline?limit=50 (payments, alerts, case outcomes).
+ *   TEJAS D3: while the alert's payment waits for its security code (PENDING_STEP_UP) the button is "Enter security
+ *   code" (opens the payment in Transaction history); entering the right code also acknowledges the alert.
  */
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.js';
 import { fetchFraudAlertsThunk, acknowledgeAlertThunk } from '../../store/slices/fraudAlertSlice.js';
 import toast from 'react-hot-toast';
@@ -159,7 +162,19 @@ export default function FraudAlerts() {
                     {a.reasons.map((r) => <li key={r}>{r}</li>)}
                   </ul>
                 )}
-                {a.riskLevel === 'MEDIUM' && a.status === 'OPEN' && (
+                {a.riskLevel === 'MEDIUM' && a.status === 'OPEN' && a.transactionId?.status === 'PENDING_STEP_UP' && (
+                  <div className="mt-3">
+                    {/* TEJAS D3: this payment waits for its security code; "I recognise it" is not a code */}
+                    <Link
+                      to={`/customer/transactions?open=${a.transactionId._id}`}
+                      className={`${BTN.base} ${BTN.primary} ${BTN.sm}`}
+                      aria-label={`Enter security code for ${a.transactionId?.merchantName ?? 'this payment'}`}
+                    >
+                      Enter security code
+                    </Link>
+                  </div>
+                )}
+                {a.riskLevel === 'MEDIUM' && a.status === 'OPEN' && a.transactionId?.status !== 'PENDING_STEP_UP' && (
                   <div className="mt-3">
                     <button
                       type="button"

@@ -12,12 +12,15 @@
  *        rule engine checkFraud — services/scoringService.js)
  *     3. insert the transaction with its TXN public id in one write (AUD-05)
  *     4. MEDIUM+ → FraudAlert (C-02 idempotent retry), audit, customer notification, socket event
+ *        TEJAS D3: a MEDIUM payment is stored as PENDING_STEP_UP with a security check; its code is sent after the
+ *        alert (services/stepUpService.js ends the check: APPROVED, BLOCKED or CANCELLED)
  *     5. behaviour profile (APPROVED + LOW only), device reputation, trust score — best effort
  *     6. TRANSACTION_SUBMITTED audit entry
  *   Everything after step 3 is best-effort: the payment is saved, so a failing helper must never
  *   turn the request into a 500 (the customer would retry and pay twice, BE-5).
  */
 import { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
 import { scoreTransaction } from './scoringService.js';
 import { createWithSequentialId } from '../utils/generateSequentialId.js';
 import calcBehaviorProfile from '../utils/calcBehaviorProfile.js';
@@ -32,6 +35,7 @@ import { ALERT_RISK_LEVELS } from '../utils/enums.js';
 import { isDeviceCapReached } from '../utils/deviceCap.js';
 import { buildPayee } from '../utils/payee.js';
 import { computePayeeSignals, customerPayeeView, plainPayee } from './payeeService.js';
+import { newChallenge, initialStepUp, deliverCode, publicStepUp } from './stepUpService.js';
 import TransactionModel from '../models/TransactionModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
 import BehaviorProfileModel from '../models/BehaviorProfileModel.js';
@@ -86,9 +90,9 @@ const alertScoringFields = (scoring) => (scoring?.engine
   : {});
 
 // recommendedAction → transaction status.
-//   OTP is only a label: there is NO OTP step. MEDIUM is approved with an alert
-//   (notification to the customer) but is NOT learned as normal behaviour (L-01).
-const ACTION_TO_STATUS = { APPROVE: 'APPROVED', OTP: 'APPROVED', HOLD: 'HELD', BLOCK: 'BLOCKED' };
+//   TEJAS D3: OTP (MEDIUM) waits for the customer's security code (PENDING_STEP_UP) instead of being approved
+//   unchecked. Even when verified it is NOT learned as normal behaviour (L-01).
+export const ACTION_TO_STATUS = Object.freeze({ APPROVE: 'APPROVED', OTP: 'PENDING_STEP_UP', HOLD: 'HELD', BLOCK: 'BLOCKED' });
 
 /** Plain {rule,label,points,max} objects (no Mongoose subdocuments) for API output. */
 const plainBreakdown = (breakdown) =>
@@ -140,6 +144,7 @@ export const buildTransactionResponse = (txn, alert) => ({
   scoring: plainScoring(txn.scoring),                 // Phase 10
   payee: plainPayee(txn.payee),                       // TEJAS D1 (null before D1)
   payeeSignals: customerPayeeView(txn.payeeSignals),  // TEJAS D1: the customer's own view only
+  stepUp: publicStepUp(txn.stepUp),                   // TEJAS D3 (null when no security check was needed)
 });
 
 /**
@@ -156,6 +161,8 @@ export const customerTransactionView = (txn) => {
     out.scoring = scoring;
   }
   if (out.payeeSignals !== undefined) out.payeeSignals = customerPayeeView(out.payeeSignals);
+  if (out.stepUp !== undefined) out.stepUp = publicStepUp(out.stepUp); // TEJAS D3
+  delete out.stepUpSecret;
   delete out.idempotencyKey;
   return out;
 };
@@ -306,11 +313,17 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
     // 5. Map recommendedAction → transaction status
     const status = ACTION_TO_STATUS[recommendedAction] ?? 'HELD';
 
+    // TEJAS D3: a payment that needs a security check gets its code now (the hash includes the payment id, so the
+    // id is chosen here). The plain code is only delivered (step 8b), never stored.
+    const _id = new mongoose.Types.ObjectId();
+    const challenge = status === 'PENDING_STEP_UP' ? newChallenge(_id) : null;
+
     // 6. Persist transaction together with its TXN-YYYY-NNNNN public ID in a
     //    single insert (AUD-05 — replaces create-then-save, D-P4-07 revised)
     let transaction;
     try {
       transaction = await createWithSequentialId(TransactionModel, 'publicId', 'TXN', {
+        _id,
         userId,
         amount,
         merchantName,
@@ -329,6 +342,7 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
         recommendedAction,
         estimatedLoss,
         status,
+        ...(challenge ? { stepUp: initialStepUp(challenge), stepUpSecret: challenge.secret } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(simulated ? { isSimulated: true } : {}), // A-08
       });
@@ -385,8 +399,11 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
           recipientId: userId,
           recipientRole: 'CUSTOMER',
           type: 'FRAUD_ALERT',
-          title: `${riskLevel} Risk Transaction Detected`,
-          message: `Your transaction of ₹${formatRupees(amount)} at ${merchantName} was flagged. Fraud score: ${fraudScore}/100.`,
+          title: challenge ? 'Security check needed' : `${riskLevel} Risk Transaction Detected`,
+          message: challenge
+            ? `Your payment of ₹${formatRupees(amount)} at ${merchantName} needs a security check before it is made. ` +
+              `Enter the code we sent you. Fraud score: ${fraudScore}/100.`
+            : `Your transaction of ₹${formatRupees(amount)} at ${merchantName} was flagged. Fraud score: ${fraudScore}/100.`,
           relatedEntityId: fraudAlert._id,
           relatedEntityType: 'FRAUD_ALERT',
         }));
@@ -407,12 +424,19 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
       } catch (_) { /* socket not yet initialized — non-fatal */ }
     }
 
+    // 8b. TEJAS D3: send the security code (after the alert, so it is the newest notification). Best effort: the
+    //     payment is saved; without the code the customer asks for a new one. The demo generator settles its own
+    //     checks (services/simulationService.js), so no code is sent to a synthetic customer.
+    if (challenge && !simulated) {
+      await bestEffort('security code delivery', () => deliverCode({ transaction, code: challenge.code }));
+    }
+
     // 9. Update behavioral profile — only APPROVED + LOW-risk transactions teach
     //    the trusted baseline (C-P4-01 revised by AUD-37 and L-01):
     //      • HELD / BLOCKED are suspected fraud;
-    //      • MEDIUM is approved (no OTP step exists) but is suspicious by
-    //        definition — learning from it let an attacker's new device and
-    //        city become "usual" after one attempt.
+    //      • MEDIUM is suspicious by definition, even after a passed security
+    //        check (TEJAS D3) — learning from it let an attacker's new device
+    //        and city become "usual" after one attempt.
     //    (A transaction an analyst later DISMISSES joins the baseline then — B-03.)
     //    updateDeviceReputation and updateTrustScore run for all outcomes (AUD-09).
     //    The device lock keeps two customers who share a device from writing a

@@ -49,13 +49,14 @@ describe('POST /customer-api/transactions — fraud score paths (flat response, 
     expect(res.body.data.publicId).toMatch(/^TXN-\d{4}-\d{5}$/);
   });
 
-  it('CASINO (35 pts) → MEDIUM, OTP maps to APPROVED, alert + notification created', async () => {
+  it('CASINO (35 pts) → MEDIUM, OTP = a security check (TEJAS D3): waiting, alert + notification + code sent', async () => {
     const { agent } = await customer();
     const res = await agent.post('/customer-api/transactions').send(txn({ merchantName: 'Casino Royal', merchantCategory: 'CASINO' }));
-    expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'APPROVED', recommendedAction: 'OTP' });
+    expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP', recommendedAction: 'OTP' });
+    expect(res.body.data.stepUp).toMatchObject({ method: 'IN_APP_CODE', attemptsLeft: 3, resendsLeft: 1 });
     expect(res.body.data.fraudAlert.id).toBeDefined();
     const unread = await agent.get('/notification-api/notifications/unread-count');
-    expect(unread.body.data.unreadCount).toBe(1);
+    expect(unread.body.data.unreadCount).toBe(2); // the alert + the simulated SMS with the code
   });
 
   it('₹60,000 + CASINO → HIGH → HELD', async () => {
@@ -238,13 +239,13 @@ describe('GET /customer-api/transactions and /:id', () => {
 const casinoTxn = (o = {}) => txn({ merchantName: 'Casino Royal', merchantCategory: 'CASINO', ...o });
 const post = (agent, body) => agent.post('/customer-api/transactions').send(body);
 
-describe('L-01 MEDIUM (approved, no OTP) never teaches the trusted baseline', () => {
+describe('L-01 MEDIUM (security check, TEJAS D3) never teaches the trusted baseline', () => {
   beforeEach(() => seedConfig({ velocityLimit: { maxPerHour: 100, maxPerDay: 100 } })); // isolate from velocity
 
-  it('a MEDIUM transaction is APPROVED with an alert but creates no behaviour profile', async () => {
+  it('a MEDIUM transaction waits for its security check with an alert and creates no behaviour profile', async () => {
     const { user, agent } = await customer();
     const res = await post(agent, casinoTxn({ deviceId: 'attacker-dev', location: { city: 'Delhi', country: 'IN' } }));
-    expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'APPROVED', recommendedAction: 'OTP' });
+    expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP', recommendedAction: 'OTP' });
     expect(res.body.data.fraudAlert.id).toBeDefined();
     expect(await BehaviorProfileModel.countDocuments({ userId: user._id })).toBe(0);
   });
@@ -255,7 +256,7 @@ describe('L-01 MEDIUM (approved, no OTP) never teaches the trusted baseline', ()
     const attack = txn({ amount: 1000, deviceId: 'DB', location: { city: 'Delhi', country: 'IN' } });
     for (let i = 0; i < 3; i += 1) {
       const res = await post(agent, attack);
-      expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'APPROVED', fraudScore: 35 }); // used to fall to LOW / score 0 on repeat
+      expect(res.body.data).toMatchObject({ riskLevel: 'MEDIUM', status: 'PENDING_STEP_UP', fraudScore: 35 }); // used to fall to LOW / score 0 on repeat
       expect(res.body.data.fraudAlert).not.toBeNull();
     }
     const profile = await BehaviorProfileModel.findOne({ userId: user._id });
@@ -521,7 +522,8 @@ describe('BE-5 / BS-19 post-commit helpers', () => {
     spy.mockRestore(); err.mockRestore();
     expect(res.status).toBe(201);
     expect(res.body.data.fraudAlert.id).toBeDefined();
-    expect(await NotificationModel.countDocuments({ recipientId: user._id })).toBe(0);
+    // only the alert notification failed; the security code (TEJAS D3) was still sent
+    expect((await NotificationModel.find({ recipientId: user._id }).lean()).map((n) => n.type)).toEqual(['STEP_UP_CODE']);
     const audit = await AuditLogModel.findOne({ action: 'FRAUD_ALERT_CREATED' });
     expect(String(audit.actorId)).toBe(String(user._id));
     expect(audit.entityId).toBe(res.body.data.fraudAlert.id);

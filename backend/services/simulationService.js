@@ -15,11 +15,16 @@
  *   10% very large amount, 8% new device, 6% rapid velocity burst, 6% high-risk merchant. The order is shuffled by
  *   a seeded PRNG (same database state + count → same run), every user gets a normal baseline payment first, and
  *   a burst is a block of back-to-back payments of ONE user, so each scenario shows up in the score breakdown.
+ *
+ *   TEJAS D3: a synthetic customer cannot type a security code, so a MEDIUM payment's check is ended at once with
+ *   the outcome its scenario stands for (simulatedStepUpOutcome): the real customer passes it, an account takeover
+ *   fails it or never answers. All three outcomes then appear on the dashboards.
  */
 import { randomBytes } from 'node:crypto';
 import { processTransaction } from './transactionService.js';
 import { withUserLock } from '../utils/userLock.js';
-import { PAYMENT_METHODS } from '../utils/enums.js';
+import { PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES } from '../utils/enums.js';
+import { settleSimulatedStepUp } from './stepUpService.js';
 import UserModel from '../models/UserModel.js';
 import TransactionModel from '../models/TransactionModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
@@ -222,9 +227,29 @@ export const buildPayload = ({ scenario, persona, variant }, rng, serial) => {
 const emptyTally = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
 
 /**
+ * TEJAS D3: how the security check of a synthetic MEDIUM payment ends, by scenario.
+ *   • normal / large amount / risky merchant: the real customer is paying → VERIFIED
+ *   • unusual city (far away, bigger amount): an account takeover abroad → FAILED (wrong codes)
+ *   • new device: even variants are just a new phone → VERIFIED; odd ones (new phone + bigger amount) → EXPIRED
+ *   • burst: rapid repeat payments nobody confirms → EXPIRED
+ * @returns {'VERIFIED'|'FAILED'|'EXPIRED'}
+ */
+export const simulatedStepUpOutcome = ({ scenario, variant = 0 }) => {
+  switch (scenario) {
+    case 'unusualCity': return 'FAILED';
+    case 'newDevice': return variant % 2 === 1 ? 'EXPIRED' : 'VERIFIED';
+    case 'burst': return 'EXPIRED';
+    default: return 'VERIFIED';
+  }
+};
+
+/**
  * Create `count` synthetic payments. Throws SimulationError (400 over the cap).
  * @param {{ count?: number, rng?: () => number }} [options]  `rng` is injectable for tests
- * @returns {Promise<{ generated: number, byRiskLevel: Record<string, number>, byStatus: Record<string, number>, simulatedTransactionsTotal: number }>}
+ * @returns {Promise<{ generated: number, byRiskLevel: Record<string, number>, byStatus: Record<string, number>,
+ *   byStepUp: Record<string, number>, simulatedTransactionsTotal: number }>}  byRiskLevel = the band each payment
+ *   was SCORED in; byStatus = where it ended (TEJAS D3: a failed check also raises its payment to HIGH);
+ *   byStepUp = how the security checks of the MEDIUM payments ended
  */
 export const generateSimulation = ({ count = DEFAULT_SIM_COUNT, rng } = {}) =>
   withUserLock('simulation-data', async () => {
@@ -252,21 +277,28 @@ export const generateSimulation = ({ count = DEFAULT_SIM_COUNT, rng } = {}) =>
     const busiest = [...recent].sort((a, b) => b.n - a.n || String(a._id).localeCompare(String(b._id)))[0];
 
     const plan = planRun(count, personas, primed, busiest ? String(busiest._id) : null, random);
-    const byRiskLevel = emptyTally(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
-    const byStatus = emptyTally(['APPROVED', 'HELD', 'BLOCKED']);
+    const byRiskLevel = emptyTally(RISK_LEVELS);
+    const byStatus = emptyTally(TRANSACTION_STATUSES);
+    const byStepUp = emptyTally(['VERIFIED', 'FAILED', 'EXPIRED']);
     let generated = 0;
     let firstError = null;
     const serialBase = Date.now();
 
     for (const [i, step] of plan.entries()) {
       try {
-        const { transaction } = await processTransaction({
+        let { transaction } = await processTransaction({
           user: step.persona.user,
           payload: buildPayload(step, random, serialBase + i),
           context: { ip: step.persona.ip, simulated: true },
         });
+        const scoredLevel = transaction.riskLevel;
+        if (transaction.status === 'PENDING_STEP_UP') {
+          const outcome = simulatedStepUpOutcome(step);
+          transaction = await settleSimulatedStepUp({ transaction, outcome });
+          if (transaction.stepUp?.outcome === outcome) byStepUp[outcome] += 1;
+        }
         generated += 1;
-        byRiskLevel[transaction.riskLevel] += 1;
+        byRiskLevel[scoredLevel] += 1;
         byStatus[transaction.status] += 1;
       } catch (err) {
         firstError ??= err;
@@ -275,7 +307,7 @@ export const generateSimulation = ({ count = DEFAULT_SIM_COUNT, rng } = {}) =>
     }
     if (generated === 0 && firstError) throw firstError;
 
-    return { generated, byRiskLevel, byStatus, simulatedTransactionsTotal: existing + generated };
+    return { generated, byRiskLevel, byStatus, byStepUp, simulatedTransactionsTotal: existing + generated };
   });
 
 /**

@@ -151,7 +151,7 @@ describe('scoring pipeline (R4-04)', () => {
 
   it('floor applied, ML not used, ML off', () => {
     const { unmount } = render(<ScoringPipeline result={{ fraudScore: 49, riskLevel: 'MEDIUM', recommendedAction: 'OTP', scoring: { engine: 'ML', ruleScore: 50, mlScore: 1, ruleFloor: true } }} />);
-    expect(screen.getByTestId('scoring-pipeline')).toHaveTextContent('Approved, customer alerted. Decided by: Model, raised by the policy floor.');
+    expect(screen.getByTestId('scoring-pipeline')).toHaveTextContent('Security code required. Decided by: Model, raised by the policy floor.');
     unmount();
     const second = render(<ScoringPipeline result={{ ...base, fraudScore: 65, riskLevel: 'HIGH', recommendedAction: 'HOLD', scoring: { engine: 'RULES', ruleScore: 65, fallbackReason: 'TIMEOUT' } }} />);
     expect(screen.getByTestId('scoring-pipeline')).toHaveTextContent('Not used');

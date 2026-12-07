@@ -29,7 +29,8 @@ const floorText = (scoring) => (scoring.watchlistHold
     + ' The model does not know about payees yet.'
   : 'The rule engine found a policy signal (a high-risk merchant category, a blacklisted device or an amount above the high-value limit), so this payment raised an alert'
   + `${Number.isFinite(scoring.mlScore) ? ` although the model alone gave ${scoring.mlScore}/100` : ''}.`
-  + ' A policy signal raises the payment to at least MEDIUM; only the model can hold or block a payment.');
+  + ' A policy signal raises the payment to at least MEDIUM, which needs the customer\'s security code (TEJAS D3);'
+  + ' only the model can hold or block a payment.');
 
 const signed = (v) => (Math.abs(v) < MIN_VISIBLE ? '0.00' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`);
 const direction = (v) => {

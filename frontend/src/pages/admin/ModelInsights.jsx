@@ -7,6 +7,8 @@
  *   TEJAS step 2b: the challenger model v2 (+ payee signals) next to v1 — band agreement, biggest disagreements and
  *   who would have flagged the closed cases — and what the payee watchlist hold did. Both count REAL payments; the
  *   demo generator's payments (same simulated behaviour v2 was trained on) are shown apart, in one line.
+ *   TEJAS D3: how the security checks of MEDIUM payments ended (passed / failed / timed out / cancelled / waiting)
+ *   and how analysts closed the failed ones — real payments, demo ones apart.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -203,6 +205,40 @@ function WatchlistHoldSection({ hold }) {
   );
 }
 
+/** TEJAS D3: the security checks of MEDIUM payments. */
+function StepUpSection({ stepUp }) {
+  const r = stepUp.real;
+  const judged = r.failedConfirmedFraud + r.failedFalseAlarm;
+  return (
+    <Card id="step-up-title" title="Security checks (MEDIUM payments)" subtitle="A MEDIUM payment is made only after the customer enters a one-time code. How did the checks end?">
+      {r.checks === 0 ? (
+        <p className="text-sm text-gray-500">No real payment needed a security check in this period.</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
+          {[
+            ['Checks', r.checks],
+            ['Passed (paid)', `${r.verified} · ${share(r.verified, r.checks)}`],
+            ['Failed: 3 wrong codes', r.failed],
+            ['Timed out / cancelled', `${r.expired} / ${r.cancelled}`],
+            ['Still waiting', r.waiting],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-gray-500">{label}</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="mt-4 text-xs text-gray-500" data-testid="step-up-demo">
+        {judged > 0
+          ? `Failed checks closed by analysts: ${r.failedConfirmedFraud} fraud, ${r.failedFalseAlarm} false alarm. `
+          : 'No failed check has been closed by an analyst yet. '}
+        Demo generator checks, not counted above: {stepUp.demo.checks} (settled at once by the generator).
+      </p>
+    </Card>
+  );
+}
+
 export default function ModelInsights() {
   const [days, setDays] = useState(30);
   const { data, loading, error, reload } = useFetch(fetchInsights(days), [days]);
@@ -310,6 +346,7 @@ export default function ModelInsights() {
 
                 {data.challenger && <ChallengerSection challenger={data.challenger} bands={data.bands} />}
                 {data.watchlistHold && <WatchlistHoldSection hold={data.watchlistHold} />}
+                {data.stepUp && <StepUpSection stepUp={data.stepUp} />}
 
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Card id="fallback-title" title="When the rule engine took over" subtitle={`${data.engines.RULES} payments scored by the rules; ${data.engines.LEGACY} from before Phase 10`}>

@@ -52,14 +52,16 @@ describe('/notification-api', () => {
   it('list, unread-count, mark one read, read-all (route order D-P4-13)', async () => {
     const { agent } = await customerWithAlert();
     await agent.post('/customer-api/transactions').send(casino);
+    // TEJAS D3: each MEDIUM payment brings its alert notice AND the simulated SMS with its security code
     const list = await agent.get('/notification-api/notifications');
-    expect(list.body.data).toHaveLength(2);
-    expect((await agent.get('/notification-api/notifications/unread-count')).body.data.unreadCount).toBe(2);
+    expect(list.body.data).toHaveLength(4);
+    expect(list.body.data.filter((n) => n.type === 'STEP_UP_CODE')).toHaveLength(2);
+    expect((await agent.get('/notification-api/notifications/unread-count')).body.data.unreadCount).toBe(4);
     expect((await agent.patch(`/notification-api/notifications/${list.body.data[0]._id}/read`)).status).toBe(200);
-    expect((await agent.get('/notification-api/notifications/unread-count')).body.data.unreadCount).toBe(1);
+    expect((await agent.get('/notification-api/notifications/unread-count')).body.data.unreadCount).toBe(3);
     const all = await agent.patch('/notification-api/notifications/read-all');
     expect(all.status).toBe(200);
-    expect(all.body.data.modifiedCount).toBe(1);
+    expect(all.body.data.modifiedCount).toBe(3);
     expect((await agent.get('/notification-api/notifications/unread-count')).body.data.unreadCount).toBe(0);
   });
 });

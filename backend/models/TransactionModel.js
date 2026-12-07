@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import {
   PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES,
   SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES, SCORE_RULES,
-  ML_CHALLENGER_FEATURE_KEYS,
+  ML_CHALLENGER_FEATURE_KEYS, STEP_UP_METHODS, STEP_UP_OUTCOMES,
 } from '../utils/enums.js';
 
 const { Schema } = mongoose;
@@ -99,6 +99,33 @@ const payeeSignalsSchema = new Schema(
     sendersLast24h:  { type: Number, min: 0, required: true },    // distinct customers who paid this payee in 24 h
     inflowLast24h:   { type: Number, min: 0, required: true },    // ₹ sent to this payee in 24 h (all outcomes)
     watchlisted:     { type: Boolean, required: true },           // on the active payee watchlist
+  },
+  { _id: false }
+);
+
+// TEJAS D3: the security check of a MEDIUM payment (services/stepUpService.js). Public: shown to the customer and
+// the fraud team. The code itself is never stored: only its keyed hash, in stepUpSecret below.
+const stepUpSchema = new Schema(
+  {
+    method:      { type: String, enum: [...STEP_UP_METHODS], required: true },
+    issuedAt:    { type: Date, required: true },            // when the current code was sent
+    expiresAt:   { type: Date, required: true },            // the check times out after this
+    attempts:    { type: Number, min: 0, default: 0 },      // wrong codes entered so far (all codes together)
+    resends:     { type: Number, min: 0, default: 0 },      // new codes requested
+    outcome:     { type: String, enum: [...STEP_UP_OUTCOMES] }, // set once the check has ended
+    resolvedAt:  { type: Date },
+    escalated:   { type: Boolean },                          // FAILED: the payment was raised to HIGH for the analysts
+    scoreBefore: { type: Number, min: 0, max: 100 },        // the fraud score before that raise
+  },
+  { _id: false }
+);
+
+// The keyed hash of the current code and its salt. Never selected unless asked for (+stepUpSecret), removed when
+// the check ends.
+const stepUpSecretSchema = new Schema(
+  {
+    codeHash: { type: String, required: true },
+    salt:     { type: String, required: true },
   },
   { _id: false }
 );
@@ -212,9 +239,16 @@ const transactionSchema = new Schema(
       type: String,
       enum: {
         values: [...TRANSACTION_STATUSES],
-        message: 'Status must be APPROVED, HELD, or BLOCKED',
+        message: `Status must be one of ${TRANSACTION_STATUSES.join(', ')}`,
       },
       required: [true, 'Transaction status is required'],
+    },
+    stepUp: {
+      type: stepUpSchema,     // TEJAS D3: only on payments that needed a security check
+    },
+    stepUpSecret: {
+      type: stepUpSecretSchema,
+      select: false,
     },
     // B-03: set when an analyst DISMISSES the case and the HELD / BLOCKED payment is released to
     // APPROVED. calcBehaviorProfile treats such a transaction as trusted (an APPROVED MEDIUM one,

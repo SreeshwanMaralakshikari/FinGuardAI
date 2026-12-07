@@ -113,7 +113,7 @@ describe('Round-3 audit fixes (admin analytics)', () => {
     const { user, password } = await seedUser({ email: 'kpi@test.com' });
     const cust = await loginAgent(user.email, password);
     const casino = { amount: 500, merchantName: 'Casino Royal', merchantCategory: 'CASINO', paymentMethod: 'UPI', deviceId: 'k1', location: { city: 'Mumbai', country: 'IN' } };
-    await cust.post('/customer-api/transactions').send(casino);                     // MEDIUM (OTP → APPROVED)
+    await cust.post('/customer-api/transactions').send(casino);                     // MEDIUM (waits for the security code)
     await cust.post('/customer-api/transactions').send({ ...casino, amount: 60000 }); // HIGH
     expect((await agent.get('/admin-api/analytics')).body.data.openAlerts).toBe(1);
   });

@@ -86,6 +86,19 @@ export const transactionLimiter = rateLimit({
 });
 
 /**
+ * stepUpLimiter — TEJAS D3, the security-check routes of a payment (view, verify, new code, cancel): 30 requests per
+ * minute per user. Guessing is already capped at 3 wrong codes per payment; this only stops hammering.
+ */
+export const stepUpLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { success: false, message: 'Too many security-check requests. Please wait a minute.' },
+});
+
+/**
  * simulationLimiter — applied to POST /admin-api/simulation/generate (A-08), AFTER validation so a malformed body
  * costs nothing. Each call runs up to 100 payments through the real pipeline, so an admin gets 10 per hour
  * (keyed by user id, falls back to IP).

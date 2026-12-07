@@ -185,9 +185,10 @@ describe('buildTransactionResponse', () => {
     const out = buildTransactionResponse(txn, { _id: 'al1' });
     expect(Object.keys(out)).toEqual(['id', 'publicId', 'amount', 'merchantName', 'merchantCategory', 'paymentMethod', 'fraudScore', 'riskLevel',
       'reasons', 'recommendedAction', 'estimatedLoss', 'status', 'fraudAlert', 'timestamp', 'scoreBreakdown', 'scoring',
-      'payee', 'payeeSignals']);
+      'payee', 'payeeSignals', 'stepUp']);
     expect(out.scoring).toBeNull(); // Phase 10: no scoring block on a transaction scored before Phase 10
     expect(out.payee).toBeNull();        // TEJAS D1: no payee on a transaction made before D1
+    expect(out.stepUp).toBeNull();       // TEJAS D3: no security check on a LOW payment
     expect(out.payeeSignals).toBeNull();
     expect(out.fraudAlert).toEqual({ id: 'al1' });
     expect(out.scoreBreakdown).toEqual([{ rule: 'amount', label: 'Amount anomaly', points: 10, max: 35 }]);

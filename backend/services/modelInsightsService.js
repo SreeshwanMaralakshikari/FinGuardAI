@@ -14,7 +14,9 @@
  *                   (score ≥ HIGH) the confirmed fraud and the false alarms;
  *     • watchlistHold — payments to a watchlisted payee: how they were decided and how their cases ended (the
  *                   live answer to the open question about the hold, TEJAS step 2b).
- *   challenger and watchlistHold are split into REAL payments and DEMO payments (isSimulated, from the admin
+ *     • stepUp — TEJAS D3: how the security checks of MEDIUM payments ended, and how the cases of the failed ones
+ *                   were closed.
+ *   challenger, watchlistHold and stepUp are split into REAL payments and DEMO payments (isSimulated, from the admin
  *   generator): the generator follows the same simulated behaviour model v2 was trained on, so only real traffic
  *   says whether v2 or the hold work.
  *   Only simple queries and $group stages are used (no $lookup / $abs / $ifNull), so the page also works on the
@@ -153,6 +155,33 @@ export const watchlistHoldSummary = (rows, cases) => {
 };
 
 /**
+ * TEJAS D3: how the security checks of MEDIUM payments ended. `rows`: [{ isSimulated, status, outcome, count }]
+ * (outcome missing = still waiting); `cases`: closed cases [{ status, tx }] — a failed check is raised to HIGH, so
+ * analysts close it like any held payment, which shows whether the people who failed were really fraudsters.
+ */
+export const stepUpSummary = (rows, cases) => {
+  const empty = () => ({
+    checks: 0, waiting: 0, verified: 0, failed: 0, expired: 0, cancelled: 0,
+    failedConfirmedFraud: 0, failedFalseAlarm: 0,
+  });
+  const out = { real: empty(), demo: empty() };
+  const field = { VERIFIED: 'verified', FAILED: 'failed', EXPIRED: 'expired', CANCELLED: 'cancelled' };
+  for (const { isSimulated, outcome, count } of rows) {
+    const b = out[originOf(isSimulated)];
+    b.checks += count;
+    if (field[outcome]) b[field[outcome]] += count;
+    else b.waiting += count;
+  }
+  for (const { status, tx } of cases) {
+    if (tx?.stepUp?.escalated !== true) continue;
+    const b = out[originOf(tx.isSimulated)];
+    if (status === 'RESOLVED') b.failedConfirmedFraud += 1;
+    else b.failedFalseAlarm += 1;
+  }
+  return out;
+};
+
+/**
  * @param {{ days?: number, now?: Date }} [options]
  */
 export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new Date() } = {}) => {
@@ -165,7 +194,7 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
   const withChallenger = { ...mlInWindow, 'scoring.challenger.mlScore': { $exists: true } };
   const [
     engineRows, fallbackRows, floorCount, pairRows, sample, closedCases,
-    challengerRows, challengerVersions, challengerSample, watchRows,
+    challengerRows, challengerVersions, challengerSample, watchRows, stepUpRows,
   ] = await Promise.all([
     TransactionModel.aggregate([{ $match: inWindow }, { $group: { _id: '$scoring.engine', count: { $sum: 1 } } }]),
     TransactionModel.aggregate([
@@ -202,6 +231,10 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     TransactionModel.aggregate([
       { $match: { ...inWindow, 'payeeSignals.watchlisted': true } },
       { $group: { _id: { sim: '$isSimulated', status: '$status', hold: '$scoring.watchlistHold' }, count: { $sum: 1 } } },
+    ]),
+    TransactionModel.aggregate([ // TEJAS D3
+      { $match: { ...inWindow, 'stepUp.method': { $exists: true } } },
+      { $group: { _id: { sim: '$isSimulated', outcome: '$stepUp.outcome' }, count: { $sum: 1 } } },
     ]),
   ]);
 
@@ -242,7 +275,7 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
   const txIds = closedCases.map((c) => c.transactionId).filter(Boolean);
   const caseTx = txIds.length
     ? await TransactionModel.find({ _id: { $in: txIds } })
-      .select('scoring.engine customerResponse.answer isSimulated scoring.mlScore scoring.challenger.mlScore payeeSignals.watchlisted')
+      .select('scoring.engine customerResponse.answer isSimulated scoring.mlScore scoring.challenger.mlScore payeeSignals.watchlisted stepUp.escalated')
       .lean()
     : [];
   const byId = new Map(caseTx.map((t) => [String(t._id), t]));
@@ -291,6 +324,10 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     watchRows.map(({ _id, count }) => ({ isSimulated: _id.sim, status: _id.status, hold: _id.hold, count })),
     casesWithTx,
   );
+  const stepUp = stepUpSummary(
+    stepUpRows.map(({ _id, count }) => ({ isSimulated: _id.sim, outcome: _id.outcome, count })),
+    casesWithTx,
+  );
 
   return {
     windowDays: days,
@@ -306,5 +343,6 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     customerAnswers: answers,
     challenger,
     watchlistHold,
+    stepUp,
   };
 };

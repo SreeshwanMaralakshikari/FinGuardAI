@@ -181,7 +181,7 @@ router.get(
       ]),
       FraudCaseModel.countDocuments({ status: { $in: ['OPEN', 'ASSIGNED', 'UNDER_REVIEW'] } }),
       // AUD-38: only alerts that need an analyst. MEDIUM alerts are customer
-      // notifications for a purchase that was approved without an OTP step; they
+      // notifications for a payment the customer confirms with a security code (TEJAS D3); they
       // never enter the analyst queue (HIGH/CRITICAL only), so counting them made
       // this number only grow.
       FraudAlertModel.countDocuments({ status: 'OPEN', riskLevel: { $in: FLAGGED_RISK_LEVELS } }),

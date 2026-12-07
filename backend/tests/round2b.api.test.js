@@ -567,16 +567,24 @@ describe('A-08 simulation generate / clear', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     const { data } = res.body;
-    expect(Object.keys(data).sort()).toEqual(['byRiskLevel', 'byStatus', 'generated', 'simulatedTransactionsTotal']);
+    expect(Object.keys(data).sort()).toEqual(['byRiskLevel', 'byStatus', 'byStepUp', 'generated', 'simulatedTransactionsTotal']);
     expect(data.generated).toBe(30);
     expect(data.simulatedTransactionsTotal).toBe(30);
     expect(Object.keys(data.byRiskLevel)).toEqual(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
-    expect(Object.keys(data.byStatus)).toEqual(['APPROVED', 'HELD', 'BLOCKED']);
+    expect(Object.keys(data.byStatus)).toEqual(['APPROVED', 'HELD', 'BLOCKED', 'PENDING_STEP_UP', 'CANCELLED']);
+    expect(Object.keys(data.byStepUp)).toEqual(['VERIFIED', 'FAILED', 'EXPIRED']);
     expect(Object.values(data.byRiskLevel).reduce((s, n) => s + n, 0)).toBe(30);
     expect(Object.values(data.byStatus).reduce((s, n) => s + n, 0)).toBe(30);
     for (const level of ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']) expect(data.byRiskLevel[level]).toBeGreaterThan(0); // every band appears
+    // byRiskLevel = the band each payment was SCORED in. TEJAS D3: every MEDIUM payment had a security check, which the
+    // generator ends at once (none left waiting): passed → APPROVED, failed → BLOCKED (raised to HIGH), timed out → CANCELLED.
+    const { VERIFIED, FAILED, EXPIRED } = data.byStepUp;
+    expect(VERIFIED + FAILED + EXPIRED).toBe(data.byRiskLevel.MEDIUM);
+    expect(data.byStatus.PENDING_STEP_UP).toBe(0);
     expect(data.byStatus.HELD).toBe(data.byRiskLevel.HIGH);
-    expect(data.byStatus.BLOCKED).toBe(data.byRiskLevel.CRITICAL);
+    expect(data.byStatus.BLOCKED).toBe(data.byRiskLevel.CRITICAL + FAILED);
+    expect(data.byStatus.CANCELLED).toBe(EXPIRED);
+    expect(data.byStatus.APPROVED).toBe(data.byRiskLevel.LOW + VERIFIED);
 
     // the synthetic customers
     const users = await simUsers();
@@ -594,7 +602,11 @@ describe('A-08 simulation generate / clear', () => {
     expect(txns.every((t) => t.scoreBreakdown.length === 7 && /^TXN-\d{4}-\d{5}$/.test(t.publicId))).toBe(true);
     const flagged = txns.filter((t) => t.riskLevel !== 'LOW').length;
     expect(await FraudAlertModel.countDocuments({})).toBe(flagged);
-    expect(await NotificationModel.countDocuments({ recipientRole: 'CUSTOMER' })).toBe(flagged);
+    // one alert notification per flagged payment, plus "blocked" / "not completed" for failed and timed-out checks
+    // (a synthetic customer is never sent a code)
+    expect(await NotificationModel.countDocuments({ recipientRole: 'CUSTOMER' })).toBe(flagged + FAILED + EXPIRED);
+    expect(await NotificationModel.countDocuments({ recipientRole: 'CUSTOMER', title: 'Your security code' })).toBe(0);
+    expect(txns.filter((t) => t.status === 'BLOCKED' && t.stepUp?.escalated === true).length).toBe(FAILED);
     expect(await AuditLogModel.countDocuments({ action: 'TRANSACTION_SUBMITTED' })).toBe(30);
     expect(await DeviceReputationModel.countDocuments({ deviceId: { $not: /^sim-/ } })).toBe(0);
     expect(await BehaviorProfileModel.countDocuments({})).toBeGreaterThan(0);

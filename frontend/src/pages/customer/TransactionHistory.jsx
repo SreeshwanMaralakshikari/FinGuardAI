@@ -6,8 +6,12 @@
  *   N-02 / N-03: a failed load shows the error with a Retry button (never "No transactions found");
  *   while a refetch runs over existing rows they are dimmed with an "Updating…" pill; the detail
  *   modal reads its loading / error state from the slice, which ignores superseded requests.
+ *   TEJAS D3: a payment waiting for its security code has a "Verify" button; the detail modal shows the check
+ *   (StepUpCheck) and, once it has ended, its outcome. The open detail is part of the address (`?open=<id>`),
+ *   so the security-code notification and the alerts page can link straight to a payment.
  */
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../store/hooks.js';
 import {
   fetchTransactionsThunk, fetchTransactionByIdThunk, clearSelectedTransaction,
@@ -29,6 +33,8 @@ import ScoreBar from '../../components/common/ScoreBar.jsx';
 import FraudExplanation from '../../components/common/FraudExplanation.jsx';
 import { RiskBadge, TxStatusBadge } from '../../components/common/Badges.jsx';
 import WasThisYou from '../../components/common/WasThisYou.jsx';
+import StepUpCheck, { StepUpOutcome } from '../../components/common/StepUpCheck.jsx';
+import { PENDING } from '../../utils/stepUp.js';
 
 const EMPTY_FILTERS = { riskLevel: '', paymentMethod: '', startDate: '', endDate: '' };
 
@@ -37,8 +43,8 @@ export default function TransactionHistory() {
   const { transactions, pagination, selectedTransaction, loading, error, detailError } = useAppSelector((s) => s.transactions);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
-  const [viewing, setViewing] = useState(false);
   const [attempt, setAttempt] = useState(0); // Retry re-runs the load effect
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     const params = { page, limit: PAGINATION.DEFAULT_LIMIT_STANDARD, ...dateRangeParams(filters.startDate, filters.endDate) };
@@ -49,13 +55,23 @@ export default function TransactionHistory() {
 
   const setFilter = (key) => (e) => { setPage(1); setFilters((f) => ({ ...f, [key]: e.target.value })); };
 
-  const openDetail = (id) => {
-    setViewing(true);
+  // TEJAS D3: the payment shown in the detail modal is in the address (?open=<id>)
+  const openId = searchParams.get('open');
+  const viewing = Boolean(openId);
+  useEffect(() => {
+    if (openId) dispatch(fetchTransactionByIdThunk(openId));
+  }, [dispatch, openId]);
+
+  const openDetail = (id) => setSearchParams((p) => { p.set('open', id); return p; }, { replace: true });
+
+  // TEJAS D3: the check ended inside the modal → reload that payment and the list
+  const onStepUpSettled = (id) => () => {
     dispatch(fetchTransactionByIdThunk(id));
+    setAttempt((n) => n + 1);
   };
 
   const closeDetail = () => {
-    setViewing(false);
+    setSearchParams((p) => { p.delete('open'); return p; }, { replace: true });
     dispatch(clearSelectedTransaction());
   };
 
@@ -124,7 +140,10 @@ export default function TransactionHistory() {
                     <td className={TABLE.td}><RiskBadge level={tx.riskLevel} /></td>
                     <td className={TABLE.td}><TxStatusBadge status={tx.status} /></td>
                     <td className={TABLE.td}>{formatDate(tx.timestamp)}</td>
-                    <td className={TABLE.td}>
+                    <td className={`${TABLE.td} whitespace-nowrap`}>
+                      {tx.status === PENDING && (
+                        <button type="button" className={`${BTN.base} ${BTN.primary} ${BTN.sm} mr-2`} onClick={() => openDetail(tx._id)} aria-label={`Verify ${tx.publicId} with your security code`}>Verify</button>
+                      )}
                       <button type="button" className={`${BTN.base} ${BTN.ghost} ${BTN.sm}`} onClick={() => openDetail(tx._id)} aria-label={`Details for ${tx.publicId}`}>Details</button>
                     </td>
                   </tr>
@@ -140,6 +159,9 @@ export default function TransactionHistory() {
       <Modal open={viewing} title="Transaction details" onClose={closeDetail} wide>
         {detailError ? <Alert tone="error">{detailError}</Alert> : !t ? <Spinner className="py-10" /> : (
           <div className="space-y-6">
+            {t.status === PENDING
+              ? <StepUpCheck key={`step-up-${t._id}`} transactionId={t._id} initial={{ status: t.status, stepUp: t.stepUp }} onSettled={onStepUpSettled(t._id)} />
+              : <StepUpOutcome stepUp={t.stepUp} />}
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <DetailRow label="Transaction ID">{t.publicId}</DetailRow>
               <DetailRow label="Amount">{formatCurrency(t.amount)}</DetailRow>

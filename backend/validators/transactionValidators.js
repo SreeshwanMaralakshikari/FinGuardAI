@@ -99,3 +99,17 @@ export const customerResponseRules = [
     .trim()
     .isLength({ max: 300 }).withMessage('Note cannot exceed 300 characters'),
 ];
+
+/** TEJAS D3: the payment id of a security-check route. */
+export const stepUpRules = [
+  param('id').isMongoId().withMessage('A valid transaction id is required'),
+];
+
+/** TEJAS D3: a typed security code — exactly 6 digits (spaces around it are ignored). */
+export const stepUpVerifyRules = [
+  ...stepUpRules,
+  body('code')
+    .isString().withMessage('Enter the 6-digit code').bail()
+    .trim()
+    .matches(/^\d{6}$/).withMessage('Enter the 6-digit code'),
+];

@@ -42,7 +42,7 @@
  *   fraudScore:         number,   // 0–100
  *   riskLevel:          string,   // 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
  *   reasons:            string[], // human-readable explanation strings
- *   recommendedAction:  string,   // 'APPROVE' | 'OTP' | 'HOLD' | 'BLOCK'
+ *   recommendedAction:  string,   // 'APPROVE' | 'OTP' (security check, TEJAS D3) | 'HOLD' | 'BLOCK'
  *   estimatedLoss:      number,   // monetary value (same currency unit as amount)
  *   signals:            string[], // distinct FraudAlert alertType of every rule that fired
  *                                 // (AMOUNT_ANOMALY, VELOCITY_BREACH, …) — lets callers classify
@@ -439,8 +439,8 @@ const riskLevelForScore = (fraudScore, { mediumMin, highMin, criticalMin }) => {
 /** The built-in bands used when SystemConfig holds none (a copy, so callers cannot mutate the defaults). */
 const defaultScoreThresholds = () => ({ ...DEFAULT_THRESHOLDS.scoreThresholds });
 
-// MEDIUM → 'OTP' is a label only: no OTP step exists, so CustomerAPI approves
-// the payment, raises an alert and keeps it OUT of the trusted baseline (L-01).
+// MEDIUM → 'OTP': TEJAS D3, the payment waits for the customer's security code (PENDING_STEP_UP,
+// services/stepUpService.js) and raises an alert; it stays OUT of the trusted baseline (L-01).
 const ACTION_MAP = Object.freeze({
   LOW:      'APPROVE',
   MEDIUM:   'OTP',

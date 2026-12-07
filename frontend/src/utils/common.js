@@ -8,7 +8,8 @@
  *   Includes:
  *   - RISK_COLORS          — risk level badge classes (LOW/MEDIUM/HIGH/CRITICAL)
  *   - CASE_STATUS_COLORS   — case status badge classes
- *   - TX_STATUS_COLORS     — transaction status badge classes (APPROVED/HELD/BLOCKED)
+ *   - TX_STATUS_COLORS     — transaction status badge classes (APPROVED/HELD/BLOCKED; TEJAS D3:
+ *                            PENDING_STEP_UP/CANCELLED, readable names in TX_STATUS_LABELS)
  *   - NOTIFICATION_COLORS  — notification type icon classes (FRAUD_ALERT/CASE_ASSIGNED/CASE_STATUS_CHANGED)
  *   - BTN                  — button variants
  *   - CARD                 — card container classes
@@ -83,7 +84,7 @@ export const CASE_STATUS_COLORS = Object.freeze({
 });
 
 // ─── Transaction Status Classes ───────────────────────────────────────────────
-// Matches Phase 3 TransactionModel.status enum: APPROVED | HELD | BLOCKED
+// Matches TransactionModel.status: APPROVED | HELD | BLOCKED | PENDING_STEP_UP | CANCELLED (TEJAS D3)
 // C-P6-08: corrected from incorrect PENDING/COMPLETED/FLAGGED/REVERSED keys
 
 export const TX_STATUS_COLORS = Object.freeze({
@@ -102,6 +103,24 @@ export const TX_STATUS_COLORS = Object.freeze({
     bg:     'bg-red-100',
     border: 'border-red-300',
   }),
+  // TEJAS D3: a MEDIUM payment waiting for the customer's security code
+  PENDING_STEP_UP: Object.freeze({
+    text:   'text-sky-800',
+    bg:     'bg-sky-100',
+    border: 'border-sky-300',
+  }),
+  // TEJAS D3: the check was cancelled or timed out — the payment was never made
+  CANCELLED: Object.freeze({
+    text:   'text-slate-700',
+    bg:     'bg-slate-100',
+    border: 'border-slate-300',
+  }),
+});
+
+/** TEJAS D3: readable names of the two new statuses (the others read well as they are). */
+export const TX_STATUS_LABELS = Object.freeze({
+  PENDING_STEP_UP: 'Waiting for code',
+  CANCELLED: 'Not completed',
 });
 
 // ─── Notification Type Icon Classes ──────────────────────────────────────────
@@ -113,6 +132,7 @@ export const NOTIFICATION_COLORS = Object.freeze({
   CASE_ASSIGNED:        { icon: 'text-sky-600'    },
   CASE_STATUS_CHANGED:  { icon: 'text-purple-700' },
   CUSTOMER_RESPONSE:    { icon: 'text-amber-700'  },   // R4: a customer answered "Was this you?"
+  STEP_UP_CODE:         { icon: 'text-sky-700'    },   // TEJAS D3: the simulated SMS with a security code
 });
 
 // ─── Button Variants ──────────────────────────────────────────────────────────

@@ -12,7 +12,20 @@ export const FLAGGED_RISK_LEVELS = Object.freeze(['HIGH', 'CRITICAL']);
 /** Risk levels that create a FraudAlert. */
 export const ALERT_RISK_LEVELS = Object.freeze(['MEDIUM', 'HIGH', 'CRITICAL']);
 export const PAYMENT_METHODS = Object.freeze(['UPI', 'CARD', 'NET_BANKING', 'WALLET']);
-export const TRANSACTION_STATUSES = Object.freeze(['APPROVED', 'HELD', 'BLOCKED']);
+/**
+ * TEJAS D3: PENDING_STEP_UP = a MEDIUM payment waiting for the customer's security code (services/stepUpService.js);
+ * CANCELLED = its check was cancelled by the customer or timed out, so the payment was never made.
+ */
+export const TRANSACTION_STATUSES = Object.freeze(['APPROVED', 'HELD', 'BLOCKED', 'PENDING_STEP_UP', 'CANCELLED']);
+/**
+ * Statuses that are a final fraud decision. Trust score and device reputation count only these: a payment still
+ * waiting for its code is undecided, and a cancelled one was never made (it must not lower anyone's score).
+ */
+export const DECIDED_STATUSES = Object.freeze(['APPROVED', 'HELD', 'BLOCKED']);
+/** TEJAS D3: how the customer proves it is them (a passkey may be added later). */
+export const STEP_UP_METHODS = Object.freeze(['IN_APP_CODE']);
+/** TEJAS D3: how a security check ended. */
+export const STEP_UP_OUTCOMES = Object.freeze(['VERIFIED', 'FAILED', 'EXPIRED', 'CANCELLED']);
 /** F-02: ACKNOWLEDGED = the customer confirmed a MEDIUM alert themselves. It is never "open" (not counted as needing action). */
 export const ALERT_STATUSES = Object.freeze(['OPEN', 'REVIEWED', 'DISMISSED', 'ACKNOWLEDGED']);
 export const CASE_STATUSES = Object.freeze(['OPEN', 'ASSIGNED', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED']);
@@ -63,10 +76,14 @@ export const AUDIT_ACTIONS = Object.freeze([
   'ALERT_ACKNOWLEDGED', 'SIMULATION_DATA_GENERATED', 'SIMULATION_DATA_CLEARED',
   'CUSTOMER_RESPONDED',
   'PAYEE_WATCHLISTED', 'PAYEE_UNWATCHLISTED', 'PAYEE_VIEWED',
+  'STEP_UP_VERIFIED', 'STEP_UP_FAILED', 'STEP_UP_EXPIRED', 'STEP_UP_CANCELLED', 'STEP_UP_CODE_RESENT',
 ]);
 /** R4: the customer's answer to "Was this you?" on a held / blocked payment. */
 export const CUSTOMER_RESPONSES = Object.freeze(['CONFIRMED', 'DISPUTED']);
 /** In-app notification types (NotificationModel.type). R4 adds CUSTOMER_RESPONSE for analysts. */
-export const NOTIFICATION_TYPES = Object.freeze(['FRAUD_ALERT', 'CASE_ASSIGNED', 'CASE_STATUS_CHANGED', 'CUSTOMER_RESPONSE']);
+/** TEJAS D3 adds STEP_UP_CODE: the simulated SMS that carries a security code (and the check's outcome). */
+export const NOTIFICATION_TYPES = Object.freeze([
+  'FRAUD_ALERT', 'CASE_ASSIGNED', 'CASE_STATUS_CHANGED', 'CUSTOMER_RESPONSE', 'STEP_UP_CODE',
+]);
 /** TEJAS D1: how a payee got onto the watchlist (models/PayeeWatchlistModel.js). */
 export const WATCHLIST_SOURCES = Object.freeze(['CONFIRMED_FRAUD', 'ANALYST_REPORT']);

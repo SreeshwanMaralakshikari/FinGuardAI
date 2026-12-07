@@ -40,7 +40,7 @@ export const SAMPLES = [
     ml: 1,
     final: 49,
     level: 'MEDIUM',
-    outcome: 'Approved, customer alerted',
+    outcome: 'Security code required',
     note: 'The model sees nothing odd, but the admin listed casinos as high-risk, so the payment still raises an alert.',
   },
 ];

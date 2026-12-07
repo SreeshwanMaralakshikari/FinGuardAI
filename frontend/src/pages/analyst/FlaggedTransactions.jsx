@@ -38,6 +38,7 @@ import FraudExplanation from '../../components/common/FraudExplanation.jsx';
 import { RiskBadge, TxStatusBadge, CaseStatusBadge, AlertStatusBadge } from '../../components/common/Badges.jsx';
 import CustomerResponseNote from '../../components/common/CustomerResponseNote.jsx';
 import PayeePanel from '../../components/common/PayeePanel.jsx';
+import StepUpNote from '../../components/common/StepUpNote.jsx';
 import { payeeLabel } from '../../utils/payee.js';
 
 // F-11: "Export CSV" writes the rows of the page that is loaded right now.
@@ -108,6 +109,7 @@ function InvestigationDetail({ ctx, t, dev, note, onNote, creating, onOpenCase, 
         {t.reasons?.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-700">{t.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
       </div>
 
+      <StepUpNote transaction={t} />
       <CustomerResponseNote response={t.customerResponse} />
 
       <PayeePanel transaction={t} />

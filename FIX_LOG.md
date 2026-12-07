@@ -3,6 +3,96 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS D3, step 3b: the security check — screens (7 Dec 2026)
+
+The screens for step 3a. **3a and 3b go live together** (one push).
+
+- **`StepUpCheck`** (new, `components/common/StepUpCheck.jsx`): the customer's check of one payment — "Security check
+  needed", the **Simulated SMS** with the code (labelled: FinGuardAI has no SMS service), a 6-digit code box
+  (`autocomplete="one-time-code"`, digits only, checked before sending), time left and attempts left, "Send a new
+  code" (once; then "New code already sent") and "Cancel payment". Wrong codes show the server's message and the
+  attempts left; after the third, the outcome. At zero time it asks the server, which ends the check (at most every
+  5 seconds if this device's clock runs ahead). `StepUpOutcome` shows how an ended check finished. Texts and helpers
+  in `utils/stepUp.js`.
+- **Submit result**: a MEDIUM payment opens with the check; when it ends, the result updates in place (status, and
+  for 3 wrong codes the raised score, HIGH and "Was this you?"). Subtitle and scoring pipeline name the check
+  ("Security code required"; then e.g. "Wrong security code 3 times, blocked and sent to an analyst").
+- **Transaction history**: a waiting payment has a **Verify** button; the detail modal shows the check (or its
+  outcome). The open payment is in the address (`?open=<id>`), so the code notification and the alerts page link
+  straight to it; when the check ends the list reloads.
+- **Badges**: `PENDING_STEP_UP` = "Waiting for code" (sky), `CANCELLED` = "Not completed" (slate), both with dark-theme
+  colours.
+- **Fraud alerts**: while a MEDIUM alert's payment waits for its code, the button is "Enter security code" (opens the
+  payment) instead of "Acknowledge" (the backend refuses that, 409). **Notifications**: `STEP_UP_CODE` has a shield
+  icon and opens the payment.
+- **Analysts**: `StepUpNote` on the flagged-payment and case pages — "Security check failed", how many wrong codes,
+  "score raised from 35 to 50".
+- **Admin**: Model Insights card "Security checks (MEDIUM payments)" (passed / failed / timed out / cancelled /
+  waiting, how the failed ones were closed, demo apart); the demo-generator summary lists CANCELLED and the checks'
+  outcomes; STEP_UP_VERIFIED is green in the audit log.
+- **Wording**: landing page, Model Card and the policy-floor note now say MEDIUM needs the customer's security code
+  (it no longer says "approved with an alert").
+- **Browser check** (production build, mocked API, axe WCAG 2.1 A/AA, 1280 / 375 px, light and dark): 28 new screens
+  (pay → code, 3 wrong codes → blocked, history Verify, alerts, notification bell, analyst note, Model Insights) and
+  the 20 screens of step 2b-2 — 48 screens, no violations, no sideways page scroll, no page errors. It found one
+  problem, fixed: the alerts page's link was named "Enter the security code for …" while it shows "Enter security
+  code" (WCAG 2.5.3 label in name).
+- Tests: new `tejas.stepUp.test.jsx` (24); `round4ui` decision text updated. Frontend 689, coverage gates met.
+  - Laptop run (7 Dec): 689/689, but React warned "two children with the same key" in the history detail: the code
+    box and "Was this you?" both used the payment id as key. Fixed (`step-up-<id>`) in
+    `FinGuardAI_TEJAS_Step3b_Fix1.zip`.
+
+## TEJAS D3, step 3a: a real security check for MEDIUM payments — backend (7 Dec 2026)
+
+Before this step a MEDIUM payment was marked "OTP" but simply approved: the code said "there is NO OTP step". Now it
+waits for a one-time code. Backend only; the screens are step 3b, and **3a and 3b must be pushed together**
+(without 3b's screens a customer could not enter the code, so every MEDIUM payment would time out).
+
+- **New statuses** (`utils/enums.js`): `PENDING_STEP_UP` (waiting for the code) and `CANCELLED` (the customer cancelled
+  or the check timed out: the payment was never made). `DECIDED_STATUSES` = APPROVED / HELD / BLOCKED.
+- **How a check ends** (`services/stepUpService.js`, fixed numbers in `STEP_UP_POLICY`: 6 digits, 5 minutes, 3 wrong
+  codes in total, 1 new code):
+  - right code → **APPROVED**; the MEDIUM alert counts as "yes, that was me" (ACKNOWLEDGED);
+  - 3 wrong codes → **BLOCKED** and raised to **HIGH** (score lifted to the HIGH band, reason "The security code was
+    entered wrongly 3 times" first, `stepUp.escalated` + `scoreBefore` kept): it enters the analyst queue with its
+    alert, the customer can still answer "Was this you?", the admin dashboard gets the live alert;
+  - no answer in time → **CANCELLED** (outcome EXPIRED), the customer is told; cancel → **CANCELLED** (CANCELLED).
+- **Design change from the proposal:** a timed-out or cancelled check is CANCELLED, not BLOCKED. As BLOCKED it would
+  have lowered the customer's own trust score and counted as "loss prevented" when they simply changed their mind.
+- **The code** is never stored: only an HMAC-SHA256 (key derived from JWT_SECRET, per-code salt, the payment id inside)
+  in `Transaction.stepUpSecret` (`select: false`, removed when the check ends); constant-time comparison. Wrong codes
+  count across a new code, so asking for a new code never gives more guesses.
+- **Delivery:** no SMS provider, so the code arrives as an in-app notification `STEP_UP_CODE` labelled "Simulated
+  SMS" (`deliverCode` is the one function a real SMS / push provider would replace). This shows the flow; it is not a
+  second factor (same session). The passkey (optional step 3c) would be.
+- **Routes** (`/customer-api/transactions/:id/step-up`): `GET` (state + the simulated SMS), `POST verify` `{ code }`,
+  `POST resend`, `POST cancel`. 400 wrong code (attempts left; after the last one `data.status = 'BLOCKED'`), 409 not
+  waiting / timed out, 429 second new code, 422 malformed. Own rate limiter (30 per minute per user). Acknowledging the
+  alert of a waiting payment is refused (409): "that was me" is not a code.
+- **Time-out:** `server.js` ends timed-out checks once a minute; the customer's own list and detail reads end them on
+  demand (works on Render's free plan and offline).
+- **Every change is inside the customer's lock and conditional on PENDING_STEP_UP**, so verify, cancel and the sweep
+  can never both win (test: two right codes at once → one 200, one 409). Afterwards the trust score and the device
+  reputation are recalculated; a failed check also counts as a suspected fraud on the device.
+- **Trust score and device reputation count decided payments only** (`utils/statusCounts.js`): a waiting payment is
+  undecided and a cancelled one never happened. Every older payment has a decided status, so old numbers are unchanged.
+- **Demo generator** (`simulationService.js`): a synthetic customer cannot type a code, so each MEDIUM check is ended at
+  once by scenario (`simulatedStepUpOutcome`): the real customer passes (normal, large amount, risky merchant, new
+  phone), a takeover abroad fails, a new phone with a bigger amount and a burst never answer. Its summary now has
+  `byStepUp`, and `byRiskLevel` is the band each payment was scored in.
+- **Model Insights** gets `stepUp` (real and demo apart): checks, waiting, verified, failed, expired, cancelled, and how
+  the cases of failed checks were closed (were the people who failed really fraudsters?).
+- Analysts' flagged list includes `stepUp`; the customer view and the submit response carry only the public part.
+  Unchanged: verified MEDIUM payments still never teach the behaviour profile (L-01); older MEDIUM payments stay
+  APPROVED; the ML service; no new index and no migration.
+- Tests: new `tejas.stepUp.units` (21, no database) and `tejas.stepUp.api` (12, MongoDB: code never stored or returned,
+  verify, 3 wrong codes → analysts, new code, cancel, sweep and on-demand time-out, acknowledge refused, owner only,
+  malformed codes not counted, simultaneous verifies, Model Insights). Updated for MEDIUM = waiting: `transactions`,
+  `fraudAlerts` (the code SMS is one more notification), `ml.integration`, `tejas.payee.api`, `tejas.challenger.api`,
+  `round2b.api` (generator summary), `round2a.units` and `round2a.api` (response keys), `admin` (comment). Backend 774.
+  - Laptop run 1 (7 Dec): 773/774 — `round2a.api` also pins the submit response keys and was missed; fixed in
+    `FinGuardAI_TEJAS_Step3a_Fix1.zip`. All 12 new step-up database tests passed on the first run.
+
 ## TEJAS D5, step 2b-2: challenger in shadow mode — backend and screens (5 Dec 2026)
 
 The backend now sends the five payee signals, so model v2 scores every payment next to v1. **v1 still decides**;

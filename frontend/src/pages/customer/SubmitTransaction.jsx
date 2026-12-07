@@ -22,6 +22,9 @@
  *   (ScoringPipeline: rule engine → ML model → decision).
  *   TEJAS D1: optional payee UPI ID (same rules as the API, utils/payee.js); without it the merchant is the payee.
  *   The result names the payee and, when relevant, warns about a watchlisted payee (PayeeNotice).
+ *   TEJAS D3: a MEDIUM payment is not made until the customer enters the security code (StepUpCheck, shown first
+ *   in the result). When the check ends, the result is updated in place (status, and for 3 wrong codes the raised
+ *   score and risk level).
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -43,6 +46,8 @@ import ScoringPipeline from '../../components/common/ScoringPipeline.jsx';
 import ScenarioPresets from '../../components/common/ScenarioPresets.jsx';
 import WasThisYou from '../../components/common/WasThisYou.jsx';
 import PayeeNotice from '../../components/common/PayeeNotice.jsx';
+import StepUpCheck, { StepUpOutcome } from '../../components/common/StepUpCheck.jsx';
+import { PENDING } from '../../utils/stepUp.js';
 import { VPA_MAX_LENGTH, VPA_MESSAGE, isValidVpa, payeeLabel } from '../../utils/payee.js';
 import { RiskBadge, TxStatusBadge } from '../../components/common/Badges.jsx';
 
@@ -54,7 +59,7 @@ const CATEGORIES = [
 
 const ACTION_TEXT = {
   APPROVE: 'Approved — no unusual signals.',
-  OTP:     'Approved with extra verification recommended.',
+  OTP:     'A security check is needed before this payment is made.',
   HOLD:    'Held for review by a fraud analyst.',
   BLOCK:   'Blocked — too risky to process.',
 };
@@ -67,13 +72,33 @@ const REPLAY_NOTE = 'This payment was already processed - showing the original r
 
 const NO_RESPONSE_HINT = ' Your payment may still have been processed — check Transaction history before trying again.';
 
+/** TEJAS D3: the page subtitle once a security check has ended. */
+const STEP_UP_SUBTITLE = {
+  VERIFIED: 'Approved after your security code.',
+  FAILED: 'Blocked: the security code was entered wrongly 3 times.',
+  EXPIRED: 'Not completed: the security check timed out.',
+  CANCELLED: 'Cancelled at the security check. No money was sent.',
+};
+
+/** The fields of the stored payment that a security check can change (TEJAS D3). */
+const STEP_UP_FIELDS = ['status', 'stepUp', 'riskLevel', 'fraudScore', 'reasons', 'estimatedLoss'];
+
 /** The scored result of a submitted payment. */
-function TransactionResult({ result, onAnother }) {
+function TransactionResult({ result: submitted, onAnother }) {
+  const [result, setResult] = useState(submitted);
+  const settle = (data) => {
+    const changed = Object.fromEntries(STEP_UP_FIELDS.filter((k) => data.transaction?.[k] !== undefined).map((k) => [k, data.transaction[k]]));
+    setResult((r) => ({ ...r, ...changed, status: data.status ?? r.status, stepUp: data.stepUp ?? r.stepUp }));
+  };
+  const subtitle = (result.status !== PENDING && STEP_UP_SUBTITLE[result.stepUp?.outcome]) || ACTION_TEXT[result.recommendedAction] || '';
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Transaction result" subtitle={ACTION_TEXT[result.recommendedAction] ?? ''} />
+      <PageHeader title="Transaction result" subtitle={subtitle} />
       <section className={`${CARD.base} ${CARD.body} space-y-6`} aria-label="Fraud analysis result">
         {result.replayed && <Alert tone="info">{REPLAY_NOTE}</Alert>}
+        {result.status === PENDING
+          ? <StepUpCheck transactionId={result.id} initial={{ status: result.status, stepUp: result.stepUp }} onSettled={settle} />
+          : <StepUpOutcome stepUp={result.stepUp} />}
         <PayeeNotice result={result} />
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <DetailRow label="Transaction ID">{result.publicId}</DetailRow>

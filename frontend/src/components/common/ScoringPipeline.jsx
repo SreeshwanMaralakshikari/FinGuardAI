@@ -4,14 +4,23 @@
  *   with the real numbers of THIS payment (Transaction.scoring): both scores, the model version and the
  *   time the model took, why the rules decided when the model was not used, and whether the policy
  *   floor raised the score. A single scan sweep runs once when the result appears (not under reduced motion).
+ *   TEJAS D3: MEDIUM asks for a security code; once that check has ended, the decision says how it ended.
  */
 import { fallbackText } from '../../utils/mlExplanation.js';
 
 const DECISION_TEXT = {
   APPROVE: 'Approved',
-  OTP: 'Approved, customer alerted',
+  OTP: 'Security code required',
   HOLD: 'Held for an analyst',
   BLOCK: 'Blocked',
+};
+
+/** TEJAS D3: the decision after the customer's security check. */
+const STEP_UP_DECISION = {
+  VERIFIED: 'Security code entered, approved',
+  FAILED: 'Wrong security code 3 times, blocked and sent to an analyst',
+  EXPIRED: 'Security code not entered in time, not made',
+  CANCELLED: 'Cancelled by the customer at the security check',
 };
 
 function Step({ title, value, detail, highlight = false }) {
@@ -53,7 +62,7 @@ export default function ScoringPipeline({ result }) {
           <Step
             title="3. Decision"
             value={`${result.riskLevel} · ${result.fraudScore}`}
-            detail={`${DECISION_TEXT[result.recommendedAction] ?? result.recommendedAction}. Decided by: ${decided}.`}
+            detail={`${STEP_UP_DECISION[result.stepUp?.outcome] ?? DECISION_TEXT[result.recommendedAction] ?? result.recommendedAction}. Decided by: ${decided}.`}
             highlight
           />
         </ol>

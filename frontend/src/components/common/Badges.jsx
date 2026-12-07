@@ -4,7 +4,7 @@
  *   Class strings come from common.js lookups only (D-P7-07) — never concatenated.
  */
 import {
-  RISK_COLORS, TX_STATUS_COLORS, CASE_STATUS_COLORS, badgeClass,
+  RISK_COLORS, TX_STATUS_COLORS, TX_STATUS_LABELS, CASE_STATUS_COLORS, badgeClass,
 } from '../../utils/common.js';
 import { CASE_OUTCOME } from '../../utils/constants.js';
 
@@ -23,7 +23,7 @@ export function RiskBadge({ level }) {
 }
 
 export function TxStatusBadge({ status }) {
-  return <span className={badgeClass(TX_STATUS_COLORS[status])}>{label(status)}</span>;
+  return <span className={badgeClass(TX_STATUS_COLORS[status])}>{TX_STATUS_LABELS[status] ?? label(status)}</span>;
 }
 
 export function CaseStatusBadge({ status }) {

@@ -37,6 +37,7 @@ import FraudExplanation from '../../components/common/FraudExplanation.jsx';
 import { RiskBadge, CaseStatusBadge, TxStatusBadge } from '../../components/common/Badges.jsx';
 import CustomerResponseNote from '../../components/common/CustomerResponseNote.jsx';
 import PayeePanel from '../../components/common/PayeePanel.jsx';
+import StepUpNote from '../../components/common/StepUpNote.jsx';
 
 
 const CLOSING = ['RESOLVED', 'DISMISSED'];
@@ -97,6 +98,7 @@ function CaseTransaction({ tx }) {
         <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Fraud score</p>
         <ScoreBar value={tx.fraudScore} riskLevel={tx.riskLevel} label="Fraud score" />
       </div>
+      {tx.stepUp?.outcome && <div className="mt-4"><StepUpNote transaction={tx} /></div>}
       {tx.customerResponse?.answer && <div className="mt-4"><CustomerResponseNote response={tx.customerResponse} /></div>}
       <div className="mt-4"><PayeePanel transaction={tx} /></div>
       {(tx.scoreBreakdown?.length > 0 || tx.scoring) && (

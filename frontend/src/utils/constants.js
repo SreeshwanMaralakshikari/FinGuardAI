@@ -73,6 +73,7 @@ export const API_PATHS = Object.freeze({
     PROFILE:            '/customer-api/profile',
     ML_WARM_UP:         '/customer-api/ml-warm-up',    // D-2 (POST, fire-and-forget)
     RESPONSE_SUFFIX:    'response',                    // R4: POST /customer-api/transactions/:id/response ("Was this you?")
+    STEP_UP_SUFFIX:     'step-up',                     // TEJAS D3: GET …/:id/step-up, POST …/step-up/{verify,resend,cancel}
   }),
 
   ANALYST: Object.freeze({

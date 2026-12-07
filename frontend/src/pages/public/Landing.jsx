@@ -53,7 +53,7 @@ const STEPS = [
   },
   {
     title: 'The score decides',
-    text: 'Below 25 the payment goes through. 25–49 goes through with an alert to the customer. 50–74 is held for review. 75 and above is blocked. Admins can move these bands.',
+    text: 'Below 25 the payment goes through. 25–49 needs a one-time security code from the customer first. 50–74 is held for review. 75 and above is blocked. Admins can move these bands.',
   },
   {
     title: 'An analyst reviews',

@@ -176,7 +176,13 @@ export default function SimulationPanel() {
           <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800" role="status">
             <p className="font-medium">Generated {demoResult.data.generated} simulated transactions ({demoResult.data.simulatedTransactionsTotal} simulated in total).</p>
             <p className="mt-1">By risk: {RISKS.map((r) => `${r} ${demoResult.data.byRiskLevel?.[r] ?? 0}`).join(', ')}.</p>
-            <p>By status: {['APPROVED', 'HELD', 'BLOCKED'].map((st) => `${st} ${demoResult.data.byStatus?.[st] ?? 0}`).join(', ')}.</p>
+            <p>By status: {['APPROVED', 'HELD', 'BLOCKED', 'CANCELLED'].map((st) => `${st} ${demoResult.data.byStatus?.[st] ?? 0}`).join(', ')}.</p>
+            {demoResult.data.byStepUp && (
+              <p>
+                Security checks of the MEDIUM payments (TEJAS D3, settled at once by the generator): {demoResult.data.byStepUp.VERIFIED ?? 0} passed,
+                {' '}{demoResult.data.byStepUp.FAILED ?? 0} failed (blocked, sent to analysts), {demoResult.data.byStepUp.EXPIRED ?? 0} not answered (cancelled).
+              </p>
+            )}
           </div>
         )}
         {demoResult?.kind === 'cleared' && (
