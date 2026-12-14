@@ -49,8 +49,8 @@ const notificationSchema = new Schema(
     relatedEntityType: {
       type: String,
       enum: {
-        values: ['TRANSACTION', 'FRAUD_ALERT', 'FRAUD_CASE'],
-        message: 'Related entity type must be TRANSACTION, FRAUD_ALERT, or FRAUD_CASE',
+        values: ['TRANSACTION', 'FRAUD_ALERT', 'FRAUD_CASE', 'USER'], // TEJAS D4: USER = the customer's own account
+        message: 'Related entity type must be TRANSACTION, FRAUD_ALERT, FRAUD_CASE, or USER',
       },
       required: [true, 'Related entity type is required'],
     },

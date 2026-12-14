@@ -3,6 +3,55 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS D4 fix 1: flaky case-assignment race test (14 Dec 2026)
+
+Laptop run: 792/793. `cases.test.js` "two analysts grabbing an OPEN case at once" got 200 + 200. The route is right
+(conditional `findOneAndUpdate`); the test was timing-dependent: when Alice's request finished before Bob's began, Bob
+saw an ASSIGNED case and took it over (allowed, L-04). The test now holds each request's first `findById` until both
+have read the case, so the two always overlap and exactly one wins (200) and one is told it changed (409). Test only;
+no app code changed.
+
+## TEJAS D4, step 4: customer payment controls ("kill switch") (14 Dec 2026)
+
+A customer can freeze or unfreeze each payment method (UPI, card, net banking, wallet) at once — the payments
+"switch off" facility RBI said it is considering. Backend and screens together, one push.
+
+- **Stored on the user** (`UserModel.paymentFreezes: [{ method, frozenAt }]`, default empty, method from
+  `PAYMENT_METHODS`). Nothing to migrate.
+- **Routes** (`CustomerAPI.js`, logic in `services/paymentControlService.js`): `GET /customer-api/payment-controls` →
+  every method with `frozen` / `frozenAt`; `PATCH /customer-api/payment-controls/:method { frozen: true|false }` →
+  `{ controls, changed, cancelledPayments }`. Strict validation (`paymentControlRules`: known method, real boolean).
+  Own rate limiter (`paymentControlLimiter`, 30 per minute per user) so an emergency freeze is never blocked by earlier
+  profile edits. Freezing what is frozen (or unfreezing what is allowed) changes nothing and logs nothing.
+- **A frozen method's payment is refused before scoring and never stored** (`processTransaction` →
+  `assertMethodNotFrozenLocked` → `PaymentMethodFrozenError`, HTTP 409, `data.code = PAYMENT_METHOD_FROZEN`, method and
+  `frozenAt`), inside the customer's lock. The refusal is audited (`PAYMENT_REFUSED_FROZEN`) so it can be counted. A
+  retry of an earlier payment with the same Idempotency-Key still returns the original (the replay check comes first).
+- **Freezing cancels that method's payments still waiting for a security code** (TEJAS D3,
+  `stepUpService.cancelPendingForMethodLocked`: CANCELLED, audited `STEP_UP_CANCELLED` with `by: 'freeze'`), so a
+  code entered later cannot make them.
+- **Audit + notification**: `PAYMENT_METHOD_FROZEN` / `PAYMENT_METHOD_UNFROZEN`; the customer is told
+  (notification type `PAYMENT_CONTROL`, linked to their account: new `relatedEntityType: 'USER'`), including "If you
+  did not do this, change your password".
+- **Analysts** see a customer's frozen methods on the flagged-payment list and detail (`userId.paymentFreezes`).
+- **Model Insights** `paymentControls`: real customers with a frozen method, frozen now by method, and in the window:
+  freezes, unfreezes, payments refused by a freeze (from the audit log). The demo generator never freezes; trust scores
+  are not touched.
+- **Screens**: "Payment controls" card on the customer dashboard (`PaymentControls.jsx`): one click to freeze; unfreeze
+  asks once ("Allow UPI payments again?" → "Yes, unfreeze" / "Keep frozen"); the result is announced (including
+  cancelled waiting payments). Submit: a frozen method is named above the button, which is disabled until another
+  method is chosen (the server refuses it anyway). Analyst detail row "Frozen by the customer". Notification opens the
+  dashboard. Model Insights card "Payment controls (customer freezes)". Audit log colour for freezes. The dashboard's
+  open-alerts hint now mentions the security code (TEJAS D3).
+- **Browser check** (production build, mocked API, axe WCAG 2.1 A/AA, 1280 / 375 px, light and dark): 24 new screens
+  (dashboard card, freeze, unfreeze question, Submit warning, analyst row, Model Insights) plus the 48 screens of steps
+  2b-2 and 3 — 72 screens, no violations, no sideways page scroll. It found one older problem, fixed: the dashboard's
+  "Recent transactions" table scrolled sideways on a phone but could not be reached by keyboard (now a `ScrollRegion`).
+- **Postponed (decided 14 Dec):** an audited "reset device reputation" tool for analysts/admins (the live test device
+  has 11 fraud payments from testing, so its payments score HIGH/CRITICAL). Until then: test with a fresh Device ID.
+- Tests: backend `tejas.paymentControls.units` (9) and `tejas.paymentControls.api` (10, MongoDB) — backend 793.
+  Frontend `tejas.paymentControls.test.jsx` (11) — 700, coverage gates met.
+
 ## TEJAS D3, step 3b: the security check — screens (7 Dec 2026)
 
 The screens for step 3a. **3a and 3b go live together** (one push).

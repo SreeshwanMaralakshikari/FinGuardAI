@@ -16,6 +16,8 @@
  *                   live answer to the open question about the hold, TEJAS step 2b).
  *     • stepUp — TEJAS D3: how the security checks of MEDIUM payments ended, and how the cases of the failed ones
  *                   were closed.
+ *     • paymentControls — TEJAS D4: customers' frozen payment methods now, and freezes / unfreezes / refused
+ *                   payments in the window (real customers only; the demo generator never freezes).
  *   challenger, watchlistHold and stepUp are split into REAL payments and DEMO payments (isSimulated, from the admin
  *   generator): the generator follows the same simulated behaviour model v2 was trained on, so only real traffic
  *   says whether v2 or the hold work.
@@ -25,8 +27,10 @@
 import TransactionModel from '../models/TransactionModel.js';
 import FraudCaseModel from '../models/FraudCaseModel.js';
 import SystemConfigModel from '../models/SystemConfigModel.js';
+import UserModel from '../models/UserModel.js';
+import AuditLogModel from '../models/AuditLogModel.js';
 import { resolveThresholds, riskLevelForScore } from './fraudDetectionService.js';
-import { RISK_LEVELS } from '../utils/enums.js';
+import { RISK_LEVELS, PAYMENT_METHODS } from '../utils/enums.js';
 
 export const DEFAULT_INSIGHT_DAYS = 30;
 const SAMPLE_LIMIT = 500;      // recent ML-scored payments used for influence and disagreements
@@ -182,6 +186,21 @@ export const stepUpSummary = (rows, cases) => {
 };
 
 /**
+ * TEJAS D4: the customers' payment-method freezes. `frozenRows`: [{ method, count }] of real customers' current
+ * freezes; `customers`: how many real customers have at least one; `auditRows`: [{ action, count }] in the window.
+ */
+export const paymentControlSummary = (frozenRows, customers, auditRows) => {
+  const frozenNow = Object.fromEntries(PAYMENT_METHODS.map((m) => [m, 0]));
+  for (const { method, count } of frozenRows) if (method in frozenNow) frozenNow[method] += count;
+  const of = (action) => auditRows.find((r) => r.action === action)?.count ?? 0;
+  return {
+    customersWithFreeze: customers,
+    frozenNow,
+    inWindow: { frozen: of('PAYMENT_METHOD_FROZEN'), unfrozen: of('PAYMENT_METHOD_UNFROZEN'), refused: of('PAYMENT_REFUSED_FROZEN') },
+  };
+};
+
+/**
  * @param {{ days?: number, now?: Date }} [options]
  */
 export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new Date() } = {}) => {
@@ -194,7 +213,7 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
   const withChallenger = { ...mlInWindow, 'scoring.challenger.mlScore': { $exists: true } };
   const [
     engineRows, fallbackRows, floorCount, pairRows, sample, closedCases,
-    challengerRows, challengerVersions, challengerSample, watchRows, stepUpRows,
+    challengerRows, challengerVersions, challengerSample, watchRows, stepUpRows, freezeRows, freezeAudit,
   ] = await Promise.all([
     TransactionModel.aggregate([{ $match: inWindow }, { $group: { _id: '$scoring.engine', count: { $sum: 1 } } }]),
     TransactionModel.aggregate([
@@ -235,6 +254,16 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     TransactionModel.aggregate([ // TEJAS D3
       { $match: { ...inWindow, 'stepUp.method': { $exists: true } } },
       { $group: { _id: { sim: '$isSimulated', outcome: '$stepUp.outcome' }, count: { $sum: 1 } } },
+    ]),
+    UserModel.aggregate([ // TEJAS D4: current freezes of real customers
+      { $match: { role: 'CUSTOMER', isSimulated: { $ne: true }, 'paymentFreezes.0': { $exists: true } } },
+      { $project: { methods: '$paymentFreezes.method' } },
+      { $unwind: '$methods' },
+      { $group: { _id: '$methods', count: { $sum: 1 }, users: { $addToSet: '$_id' } } },
+    ]),
+    AuditLogModel.aggregate([ // TEJAS D4: freezes, unfreezes and refused payments in the window
+      { $match: { action: { $in: ['PAYMENT_METHOD_FROZEN', 'PAYMENT_METHOD_UNFROZEN', 'PAYMENT_REFUSED_FROZEN'] }, timestamp: { $gte: since } } },
+      { $group: { _id: '$action', count: { $sum: 1 } } },
     ]),
   ]);
 
@@ -324,6 +353,11 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     watchRows.map(({ _id, count }) => ({ isSimulated: _id.sim, status: _id.status, hold: _id.hold, count })),
     casesWithTx,
   );
+  const paymentControls = paymentControlSummary(
+    freezeRows.map(({ _id, count }) => ({ method: _id, count })),
+    new Set(freezeRows.flatMap(({ users }) => users.map(String))).size,
+    freezeAudit.map(({ _id, count }) => ({ action: _id, count })),
+  );
   const stepUp = stepUpSummary(
     stepUpRows.map(({ _id, count }) => ({ isSimulated: _id.sim, outcome: _id.outcome, count })),
     casesWithTx,
@@ -344,5 +378,6 @@ export const getModelInsights = async ({ days = DEFAULT_INSIGHT_DAYS, now = new 
     challenger,
     watchlistHold,
     stepUp,
+    paymentControls,
   };
 };

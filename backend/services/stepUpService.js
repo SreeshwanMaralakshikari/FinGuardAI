@@ -183,7 +183,7 @@ export const escalationFields = ({ transaction, thresholds }) => {
  * End the check of one PENDING payment. MUST be called inside withUserLock(userId). Conditional on the status,
  * so it returns null when the payment is no longer pending (another request ended it first).
  * @param {{ transaction: object, outcome: 'VERIFIED'|'FAILED'|'EXPIRED'|'CANCELLED', attempts?: number,
- *           ip?: string, now?: number, by?: 'customer'|'system'|'simulation' }} args
+ *           ip?: string, now?: number, by?: 'customer'|'system'|'simulation'|'freeze' }} args
  * @returns {Promise<object|null>} the updated payment
  */
 const settleLocked = async ({ transaction, outcome, attempts, ip, now = Date.now(), by = 'customer' }) => {
@@ -368,6 +368,21 @@ export const cancelStepUp = ({ user, transactionId, ip }) => withUserLock(user._
   if (!updated) throw notPending(await TransactionModel.findById(txn._id));
   return { transaction: updated, ...stateOf(updated) };
 });
+
+/**
+ * TEJAS D4: the customer froze a payment method → every payment of that method still waiting for its code is
+ * cancelled (it was never made, and must not be made later by entering the code). MUST be called inside
+ * withUserLock(userId) — the freeze holds that lock. Returns the number of payments cancelled.
+ * @param {{ userId: any, method: string, ip?: string }} args
+ */
+export const cancelPendingForMethodLocked = async ({ userId, method, ip }) => {
+  const waiting = await TransactionModel.find({ userId, paymentMethod: method, status: PENDING });
+  let cancelled = 0;
+  for (const txn of waiting) {
+    if (await settleLocked({ transaction: txn, outcome: 'CANCELLED', ip, by: 'freeze' })) cancelled += 1;
+  }
+  return cancelled;
+};
 
 // ── the system's side ────────────────────────────────────────────────────────────────────────────────
 /**

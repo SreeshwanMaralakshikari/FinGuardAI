@@ -99,6 +99,19 @@ export const stepUpLimiter = rateLimit({
 });
 
 /**
+ * paymentControlLimiter — TEJAS D4, freezing / unfreezing payment methods: 30 changes per minute per user. Its own
+ * limiter (not the profile one), so an emergency freeze is never blocked by earlier profile edits.
+ */
+export const paymentControlLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { success: false, message: 'Too many payment-control changes. Please wait a minute.' },
+});
+
+/**
  * simulationLimiter — applied to POST /admin-api/simulation/generate (A-08), AFTER validation so a malformed body
  * costs nothing. Each call runs up to 100 payments through the real pipeline, so an admin gets 10 per hour
  * (keyed by user id, falls back to IP).

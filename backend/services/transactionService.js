@@ -11,6 +11,7 @@
  *     2. scoreTransaction → status (Phase 10: ML model when enabled and answering, otherwise the
  *        rule engine checkFraud — services/scoringService.js)
  *     3. insert the transaction with its TXN public id in one write (AUD-05)
+ *     TEJAS D4: a payment method the customer froze is refused first (nothing stored, paymentControlService.js)
  *     4. MEDIUM+ → FraudAlert (C-02 idempotent retry), audit, customer notification, socket event
  *        TEJAS D3: a MEDIUM payment is stored as PENDING_STEP_UP with a security check; its code is sent after the
  *        alert (services/stepUpService.js ends the check: APPROVED, BLOCKED or CANCELLED)
@@ -36,6 +37,7 @@ import { isDeviceCapReached } from '../utils/deviceCap.js';
 import { buildPayee } from '../utils/payee.js';
 import { computePayeeSignals, customerPayeeView, plainPayee } from './payeeService.js';
 import { newChallenge, initialStepUp, deliverCode, publicStepUp } from './stepUpService.js';
+import { assertMethodNotFrozenLocked } from './paymentControlService.js';
 import TransactionModel from '../models/TransactionModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
 import BehaviorProfileModel from '../models/BehaviorProfileModel.js';
@@ -248,6 +250,11 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
       const replay = await findReplay(userId, idempotencyKey);
       if (replay) return replay;
     }
+
+    // 0b. TEJAS D4: a payment method the customer froze is refused before scoring; nothing is stored
+    //     (PaymentMethodFrozenError, audited as PAYMENT_REFUSED_FROZEN). Inside the lock, so it sees every freeze
+    //     that finished before this payment started.
+    await assertMethodNotFrozenLocked({ userId, paymentMethod, amount, merchantName, ip });
 
     // 1. Load live thresholds — never hardcode (D-P4-08)
     //    AUD-18: .lean() — a hydrated Mongoose document must not reach the threshold merge.

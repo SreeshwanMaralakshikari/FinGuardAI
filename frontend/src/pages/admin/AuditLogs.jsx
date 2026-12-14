@@ -25,6 +25,7 @@ const ENTITY_TYPES = ['User', 'Transaction', 'FraudAlert', 'FraudCase', 'SystemC
 // Look-up of complete class sets by keyword in the action name
 const colorFor = (action = '') => {
   if (/DEACTIVATED|BLOCK|FAILED/.test(action)) return RISK_COLORS.CRITICAL;
+  if (/FROZEN/.test(action)) return RISK_COLORS.HIGH; // TEJAS D4: payment-method freezes and refused payments
   if (/THRESHOLD|SIMULATION|PASSWORD/.test(action)) return RISK_COLORS.MEDIUM;
   if (/CASE|NOTE/.test(action)) return CASE_STATUS_COLORS.UNDER_REVIEW;
   if (/ACTIVATED|LOGIN|REGISTER|SUBMITTED|PROFILE|VERIFIED/.test(action)) return TX_STATUS_COLORS.APPROVED; // TEJAS D3: STEP_UP_VERIFIED

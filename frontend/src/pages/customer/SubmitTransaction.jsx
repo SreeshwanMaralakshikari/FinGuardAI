@@ -22,17 +22,21 @@
  *   (ScoringPipeline: rule engine → ML model → decision).
  *   TEJAS D1: optional payee UPI ID (same rules as the API, utils/payee.js); without it the merchant is the payee.
  *   The result names the payee and, when relevant, warns about a watchlisted payee (PayeeNotice).
+ *   TEJAS D4: a payment method the customer froze is named above the submit button, which is then disabled (the
+ *   server refuses it too, 409 PAYMENT_METHOD_FROZEN).
  *   TEJAS D3: a MEDIUM payment is not made until the customer enters the security code (StepUpCheck, shown first
  *   in the result). When the check ends, the result is updated in place (status, and for 3 wrong codes the raised
  *   score and risk level).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { useAppDispatch } from '../../store/hooks.js';
 import { submitTransactionThunk } from '../../store/slices/transactionSlice.js';
 import { BTN, CARD, formatCurrency, formatDate } from '../../utils/common.js';
-import { PAYMENT_METHODS } from '../../utils/constants.js';
+import { PAYMENT_METHODS, API_PATHS } from '../../utils/constants.js';
+import api from '../../api/axios.js';
+import { useFetch } from '../../hooks/useFetch.js';
 import { getDeviceId, newIdempotencyKey } from '../../utils/device.js';
 import { stripBlank } from '../../utils/forms.js';
 import { warmUpMl } from '../../api/mlWarmUp.js';
@@ -147,13 +151,18 @@ export default function SubmitTransaction() {
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey); // C-01: one key per payment attempt
   useEffect(() => { warmUpMl(); }, []); // D-2: start the ML service while the form is being filled in
   const {
-    register, handleSubmit, reset, getValues, formState: { errors, isSubmitting },
+    register, handleSubmit, reset, getValues, control, formState: { errors, isSubmitting },
   } = useForm({
     defaultValues: {
       amount: '', merchantName: '', merchantCategory: '', paymentMethod: 'UPI', payeeVpa: '',
       deviceId, city: '', country: '',
     },
   });
+
+  // TEJAS D4: the customer's frozen payment methods (the server refuses them anyway; this warns before submitting)
+  const controls = useFetch(async (signal) => (await api.get(API_PATHS.CUSTOMER.PAYMENT_CONTROLS, { signal })).data.data, []);
+  const method = useWatch({ control, name: 'paymentMethod' });
+  const frozen = Array.isArray(controls.data) ? controls.data.find((c) => c.method === method && c.frozen === true) ?? null : null;
 
   const onSubmit = async (values) => {
     setServerError('');
@@ -174,6 +183,7 @@ export default function SubmitTransaction() {
       // C-01: the SAME key stays for the retry. No HTTP response = outcome unknown.
       const message = action.payload ?? 'Transaction submission failed';
       setServerError(action.meta?.noResponse ? `${message}${NO_RESPONSE_HINT}` : message);
+      controls.reload(); // TEJAS D4: a freeze made elsewhere shows up in the warning
     }
   };
 
@@ -333,7 +343,13 @@ export default function SubmitTransaction() {
           )}
         />
 
-        <button type="submit" disabled={isSubmitting} className={`${BTN.base} ${BTN.primary} ${BTN.lg}`}>
+        {frozen && (
+          <Alert tone="warning">
+            {frozen.name} payments are frozen on your account. Choose another payment method, or{' '}
+            <Link to="/customer" className="font-medium underline">unfreeze {frozen.name} in Payment controls</Link> on your dashboard.
+          </Alert>
+        )}
+        <button type="submit" disabled={isSubmitting || Boolean(frozen)} className={`${BTN.base} ${BTN.primary} ${BTN.lg}`}>
           {isSubmitting ? 'Analysing…' : 'Submit for fraud check'}
         </button>
       </form>

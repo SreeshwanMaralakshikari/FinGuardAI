@@ -276,7 +276,29 @@ describe('L-04 only the assigned analyst changes the status; reassigning keeps t
   itAtomic('two analysts grabbing an OPEN case at once: exactly one wins, the other is told it changed', async () => {
     const { analyst: alice, caseId } = await workflow();
     const { analyst: bob } = await secondAnalyst();
-    const [r1, r2] = await Promise.all([assign(alice, caseId), assign(bob, caseId)]);
+    // Make the two requests truly overlap: each one's first read of the case waits until BOTH have read it.
+    // Without this, on a slower machine Alice's request can finish before Bob's starts; Bob then sees an
+    // ASSIGNED case and takes it over (allowed), giving 200 + 200 although nothing is wrong (laptop run, 14 Dec).
+    const realFindById = FraudCaseModel.findById.bind(FraudCaseModel);
+    let reads = 0;
+    let releaseReads;
+    const bothRead = new Promise((resolve) => { releaseReads = resolve; });
+    const fallback = setTimeout(() => releaseReads(), 5000); // never hang if only one request gets this far
+    const spy = jest.spyOn(FraudCaseModel, 'findById').mockImplementation((...args) => {
+      reads += 1;
+      if (reads > 2) return realFindById(...args); // later reads (e.g. the 409 helper's .select) are untouched
+      if (reads === 2) releaseReads();
+      return Promise.all([realFindById(...args).exec(), bothRead]).then(([doc]) => doc);
+    });
+    let r1;
+    let r2;
+    try {
+      [r1, r2] = await Promise.all([assign(alice, caseId), assign(bob, caseId)]);
+    } finally {
+      clearTimeout(fallback);
+      spy.mockRestore();
+    }
+    expect(reads).toBeGreaterThanOrEqual(2);
     expect([r1.status, r2.status].sort()).toEqual([200, 409]);
     const loser = r1.status === 409 ? r1 : r2;
     expect(loser.body.message).toMatch(/updated by someone else/);

@@ -94,6 +94,13 @@ function InvestigationDetail({ ctx, t, dev, note, onNote, creating, onOpenCase, 
         <DetailRow label="Date">{formatDate(t.timestamp)}</DetailRow>
         <DetailRow label="Customer">{t.userId?.name} <span className="text-gray-500">({t.userId?.email})</span></DetailRow>
         <DetailRow label="Customer trust score">{t.userId?.trustScore}</DetailRow>
+        {t.userId?.paymentFreezes?.length > 0 && ( /* TEJAS D4: the customer froze these methods */
+          <DetailRow label="Frozen by the customer">
+            <span data-testid="customer-freezes">
+              {t.userId.paymentFreezes.map((f) => `${f.method.replace('_', ' ')} (since ${formatDate(f.frozenAt)})`).join(', ')}
+            </span>
+          </DetailRow>
+        )}
         <DetailRow label="Merchant">{t.merchantName} {t.merchantCategory && <span className="text-gray-500">· {t.merchantCategory}</span>}</DetailRow>
         <DetailRow label="Payment method">{t.paymentMethod?.replace('_', ' ')}</DetailRow>
         <DetailRow label="Location">{formatLocation(t.location)}</DetailRow>

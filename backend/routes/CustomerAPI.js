@@ -1,12 +1,13 @@
 import express from 'express';
 import { verifyToken, authorizeRoles } from '../middleware/verifyToken.js';
-import { transactionLimiter, profileUpdateLimiter, stepUpLimiter } from '../middleware/rateLimiter.js';
+import { transactionLimiter, profileUpdateLimiter, stepUpLimiter, paymentControlLimiter } from '../middleware/rateLimiter.js';
 import validate from '../middleware/validate.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { parsePagination, buildPagination } from '../utils/pagination.js';
 import {
-  submitTransactionRules, customerResponseRules, stepUpRules, stepUpVerifyRules,
+  submitTransactionRules, customerResponseRules, stepUpRules, stepUpVerifyRules, paymentControlRules,
 } from '../validators/transactionValidators.js';
+import { getPaymentControls, setPaymentFreeze, PaymentMethodFrozenError } from '../services/paymentControlService.js';
 import { customerAlertsQueryRules, customerTransactionsQueryRules, customerTimelineQueryRules } from '../validators/queryValidators.js';
 import uploadMiddleware, { requireImageContent } from '../middleware/uploadMiddleware.js';
 import createAuditLog from '../utils/createAuditLog.js';
@@ -44,17 +45,59 @@ router.post(
   submitTransactionRules,
   validate,
   asyncHandler(async (req, res) => {
-    const { transaction, alert, replayed } = await processTransaction({
-      user: req.user,
-      payload: { ...req.body, idempotencyKey: req.get('Idempotency-Key') || undefined },
-      context: { ip: req.ip },
-    });
+    let result;
+    try {
+      result = await processTransaction({
+        user: req.user,
+        payload: { ...req.body, idempotencyKey: req.get('Idempotency-Key') || undefined },
+        context: { ip: req.ip },
+      });
+    } catch (err) {
+      // TEJAS D4: the customer froze this payment method — nothing was stored
+      if (err instanceof PaymentMethodFrozenError) {
+        return res.status(err.status).json({ success: false, message: err.message, data: err.data });
+      }
+      throw err;
+    }
+    const { transaction, alert, replayed } = result;
 
     res.status(replayed ? 200 : 201).json({
       success: true,
       message: 'Transaction submitted successfully.',
       data: buildTransactionResponse(transaction, alert),
       ...(replayed ? { replayed: true } : {}),
+    });
+  })
+);
+
+// ── TEJAS D4: payment controls ("kill switch") ─────────────────────────────────
+// GET   /customer-api/payment-controls            → [{ method, name, frozen, frozenAt }] for every payment method
+// PATCH /customer-api/payment-controls/:method    { frozen: true|false } → { controls, changed, cancelledPayments }
+//   Freezing is instant; it also cancels that method's payments still waiting for a security code. Audited, and the
+//   customer is notified. The logic is in services/paymentControlService.js.
+router.get(
+  '/payment-controls',
+  asyncHandler(async (req, res) => {
+    res.status(200).json({ success: true, data: await getPaymentControls(req.user._id) });
+  })
+);
+
+router.patch(
+  '/payment-controls/:method',
+  paymentControlLimiter,
+  paymentControlRules,
+  validate,
+  asyncHandler(async (req, res) => {
+    const { method } = req.params;
+    const frozen = req.body.frozen === true;
+    const result = await setPaymentFreeze({ user: req.user, method, frozen, ip: req.ip });
+    const name = result.controls.find((c) => c.method === method)?.name ?? method;
+    res.status(200).json({
+      success: true,
+      message: !result.changed
+        ? `${name} payments were already ${frozen ? 'frozen' : 'allowed'}.`
+        : frozen ? `${name} payments are frozen.` : `${name} payments are allowed again.`,
+      data: result,
     });
   })
 );

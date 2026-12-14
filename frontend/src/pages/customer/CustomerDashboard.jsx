@@ -8,6 +8,7 @@
  *   into the same Redux keys as the Transactions / Alerts pages, so those pages first showed
  *   these rows under "All" with a wrong pager. N-02: each widget shows its own error + Retry;
  *   a failed load is never rendered as 0 / "No transactions yet" / "Nothing suspicious".
+ *   TEJAS D4: "Payment controls" — freeze or unfreeze each payment method (PaymentControls).
  */
 import { Link } from 'react-router-dom';
 import { useAppSelector } from '../../store/hooks.js';
@@ -20,6 +21,8 @@ import StatCard from '../../components/common/StatCard.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import LoadError from '../../components/common/LoadError.jsx';
 import { RiskBadge, TxStatusBadge } from '../../components/common/Badges.jsx';
+import PaymentControls from '../../components/common/PaymentControls.jsx';
+import ScrollRegion from '../../components/common/ScrollRegion.jsx';
 
 const fetchPreview = async (path, signal) => {
   const res = await api.get(path, { params: { limit: 5 }, signal });
@@ -53,13 +56,15 @@ export default function CustomerDashboard() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Trust score" value={trust.data ? `${trust.data.trustScore}/100` : '—'} hint="Drops after risky activity, recovers with safe payments" loading={trust.loading && !trust.data} />
-        <StatCard label="Open fraud alerts" value={openAlerts.data ?? '—'} hint="Alerts that are still open. Medium-risk alerts go to no analyst: acknowledge them yourself on the Fraud alerts page" loading={openAlerts.loading && openAlerts.data == null} />
+        <StatCard label="Open fraud alerts" value={openAlerts.data ?? '—'} hint="Alerts that are still open. Medium-risk alerts go to no analyst: enter the security code or acknowledge them on the Fraud alerts page" loading={openAlerts.loading && openAlerts.data == null} />
         <StatCard label="Total transactions" value={recentTx.data ? recentTx.data.total : '—'} loading={recentTx.loading && !recentTx.data} />
       </div>
       <div className="mt-4 space-y-2">
         <LoadError message={trust.error && `Trust score: ${trust.error}`} onRetry={trust.reload} />
         <LoadError message={openAlerts.error && `Open alerts: ${openAlerts.error}`} onRetry={openAlerts.reload} />
       </div>
+
+      <div className="mt-6"><PaymentControls /></div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <section className="xl:col-span-2" aria-labelledby="recent-tx">
@@ -75,7 +80,7 @@ export default function CustomerDashboard() {
               message={recentTx.loading ? undefined : 'Submit your first payment to see how FinGuardAI scores it.'}
             />
           ) : (
-            <div className={TABLE.wrapper}>
+            <ScrollRegion label="Recent transactions (scrolls sideways)" className={TABLE.wrapper}>
               <table className={TABLE.table}>
                 <thead className={TABLE.thead}>
                   <tr>
@@ -95,7 +100,7 @@ export default function CustomerDashboard() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </section>
 

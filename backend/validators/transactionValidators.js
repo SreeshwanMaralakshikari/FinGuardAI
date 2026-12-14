@@ -113,3 +113,9 @@ export const stepUpVerifyRules = [
     .trim()
     .matches(/^\d{6}$/).withMessage('Enter the 6-digit code'),
 ];
+
+/** TEJAS D4: PATCH /customer-api/payment-controls/:method { frozen } */
+export const paymentControlRules = [
+  param('method').isIn([...PAYMENT_METHODS]).withMessage(`Payment method must be one of ${PAYMENT_METHODS.join(', ')}`),
+  body('frozen').isBoolean({ strict: true }).withMessage('frozen must be true or false'),
+];

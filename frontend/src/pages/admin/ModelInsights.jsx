@@ -9,6 +9,7 @@
  *   demo generator's payments (same simulated behaviour v2 was trained on) are shown apart, in one line.
  *   TEJAS D3: how the security checks of MEDIUM payments ended (passed / failed / timed out / cancelled / waiting)
  *   and how analysts closed the failed ones — real payments, demo ones apart.
+ *   TEJAS D4: customers' payment-method freezes ("kill switch") now, and freezes / unfreezes / refused payments.
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -239,6 +240,36 @@ function StepUpSection({ stepUp }) {
   );
 }
 
+const METHOD_NAMES = { UPI: 'UPI', CARD: 'Card', NET_BANKING: 'Net banking', WALLET: 'Wallet' };
+
+/** TEJAS D4: the customers' payment controls. */
+function PaymentControlsSection({ controls }) {
+  const frozenNow = Object.entries(controls.frozenNow).filter(([, n]) => n > 0);
+  return (
+    <Card id="payment-controls-title" title="Payment controls (customer freezes)" subtitle="Customers can freeze a payment method at once; a frozen method's payments are refused before they are scored.">
+      <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+        {[
+          ['Customers with a frozen method', controls.customersWithFreeze],
+          ['Freezes in this period', controls.inWindow.frozen],
+          ['Unfreezes in this period', controls.inWindow.unfrozen],
+          ['Payments refused by a freeze', controls.inWindow.refused],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-gray-500">{label}</dt>
+            <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4 text-xs text-gray-500" data-testid="frozen-now">
+        {frozenNow.length
+          ? `Frozen right now: ${frozenNow.map(([m, n]) => `${METHOD_NAMES[m] ?? m} ${n}`).join(', ')}.`
+          : 'No payment method is frozen right now.'}
+        {' '}Real customers only; the demo generator never freezes.
+      </p>
+    </Card>
+  );
+}
+
 export default function ModelInsights() {
   const [days, setDays] = useState(30);
   const { data, loading, error, reload } = useFetch(fetchInsights(days), [days]);
@@ -347,6 +378,7 @@ export default function ModelInsights() {
                 {data.challenger && <ChallengerSection challenger={data.challenger} bands={data.bands} />}
                 {data.watchlistHold && <WatchlistHoldSection hold={data.watchlistHold} />}
                 {data.stepUp && <StepUpSection stepUp={data.stepUp} />}
+                {data.paymentControls && <PaymentControlsSection controls={data.paymentControls} />}
 
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Card id="fallback-title" title="When the rule engine took over" subtitle={`${data.engines.RULES} payments scored by the rules; ${data.engines.LEGACY} from before Phase 10`}>

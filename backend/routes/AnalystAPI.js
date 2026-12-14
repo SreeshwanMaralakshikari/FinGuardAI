@@ -89,7 +89,7 @@ router.get(
         .sort({ timestamp: -1, _id: -1 }) // C-06: stable paging when timestamps tie
         .skip(skip)
         .limit(Number(limit))
-        .populate('userId', 'name email trustScore')
+        .populate('userId', 'name email trustScore paymentFreezes')
         .select('publicId amount merchantName merchantCategory paymentMethod riskLevel fraudScore reasons recommendedAction status timestamp deviceId ipAddress customerResponse payee payeeSignals stepUp'),
       TransactionModel.countDocuments(filter),
     ]);
@@ -108,7 +108,7 @@ router.get(
   asyncHandler(async (req, res) => {
     // E-05: same visibility as the list — LOW / MEDIUM transactions are not part of the analyst queue.
     const transaction = await TransactionModel.findOne({ _id: req.params.id, riskLevel: { $in: FLAGGED_RISK_LEVELS } })
-      .populate('userId', 'name email trustScore createdAt');
+      .populate('userId', 'name email trustScore createdAt paymentFreezes'); // TEJAS D4: the customer's frozen methods
 
     if (!transaction) {
       return res.status(404).json({ success: false, message: 'Transaction not found.' });

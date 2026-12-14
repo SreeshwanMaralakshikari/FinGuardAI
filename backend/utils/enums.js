@@ -77,13 +77,17 @@ export const AUDIT_ACTIONS = Object.freeze([
   'CUSTOMER_RESPONDED',
   'PAYEE_WATCHLISTED', 'PAYEE_UNWATCHLISTED', 'PAYEE_VIEWED',
   'STEP_UP_VERIFIED', 'STEP_UP_FAILED', 'STEP_UP_EXPIRED', 'STEP_UP_CANCELLED', 'STEP_UP_CODE_RESENT',
+  'PAYMENT_METHOD_FROZEN', 'PAYMENT_METHOD_UNFROZEN', 'PAYMENT_REFUSED_FROZEN', // TEJAS D4
 ]);
 /** R4: the customer's answer to "Was this you?" on a held / blocked payment. */
 export const CUSTOMER_RESPONSES = Object.freeze(['CONFIRMED', 'DISPUTED']);
 /** In-app notification types (NotificationModel.type). R4 adds CUSTOMER_RESPONSE for analysts. */
-/** TEJAS D3 adds STEP_UP_CODE: the simulated SMS that carries a security code (and the check's outcome). */
+/**
+ * TEJAS D3 adds STEP_UP_CODE: the simulated SMS that carries a security code (and the check's outcome).
+ * TEJAS D4 adds PAYMENT_CONTROL: a payment method was frozen or unfrozen on the account.
+ */
 export const NOTIFICATION_TYPES = Object.freeze([
-  'FRAUD_ALERT', 'CASE_ASSIGNED', 'CASE_STATUS_CHANGED', 'CUSTOMER_RESPONSE', 'STEP_UP_CODE',
+  'FRAUD_ALERT', 'CASE_ASSIGNED', 'CASE_STATUS_CHANGED', 'CUSTOMER_RESPONSE', 'STEP_UP_CODE', 'PAYMENT_CONTROL',
 ]);
 /** TEJAS D1: how a payee got onto the watchlist (models/PayeeWatchlistModel.js). */
 export const WATCHLIST_SOURCES = Object.freeze(['CONFIRMED_FRAUD', 'ANALYST_REPORT']);

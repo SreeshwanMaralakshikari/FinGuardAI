@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
-import { ROLES } from '../utils/enums.js';
+import { ROLES, PAYMENT_METHODS } from '../utils/enums.js';
 
 const { Schema } = mongoose;
 
@@ -72,6 +72,15 @@ const userSchema = new Schema(
     sessionsRevokedAt: {
       type: Date,             // C-09: set when an admin deactivates the account; JWTs issued at or before
       select: false,          // this instant stay invalid after re-activation (verifyToken.isTokenRevoked)
+    },
+    // TEJAS D4: payment methods the customer has frozen ("kill switch"). A payment with a frozen method is refused
+    // before it is scored and never stored (services/paymentControlService.js). One entry per frozen method.
+    paymentFreezes: {
+      type: [new Schema({
+        method:   { type: String, enum: [...PAYMENT_METHODS], required: true },
+        frozenAt: { type: Date, required: true },
+      }, { _id: false })],
+      default: [],
     },
   },
   {
