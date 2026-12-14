@@ -1,5 +1,5 @@
 import express from 'express';
-import { body, query } from 'express-validator';
+import { body, param, query } from 'express-validator';
 import { verifyToken, authorizeRoles } from '../middleware/verifyToken.js';
 import validate from '../middleware/validate.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -19,6 +19,8 @@ import {
   generateSimulation, clearSimulation, SimulationError, DEFAULT_SIM_COUNT,
 } from '../services/simulationService.js';
 import { normalizeCategory } from '../utils/normalize.js';
+import { getDemoAccountForAdmin, changeDemoBalance, PayError } from '../services/payService.js';
+import { demoBalanceRules } from '../validators/transactionValidators.js';
 import UserModel from '../models/UserModel.js';
 import TransactionModel from '../models/TransactionModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
@@ -116,6 +118,56 @@ router.patch(
       message: `User account ${isActive ? 'activated' : 'deactivated'}.`,
       data: { id: user._id, email: user.email, isActive: user.isActive },
     });
+  })
+);
+
+// ── TEJAS Pay-1: a customer's FinGuard Pay demo account ─────────────────────────
+// GET  /admin-api/users/:id/demo-account  → { exists, upiId, balance, reserved, available, pinSet, pinLocked, … }
+// POST /admin-api/users/:id/demo-balance  { action: 'RESET' | 'TOP_UP', amount? } → { previousBalance, balance }
+//   Simulated money only. RESET sets the starting balance again; TOP_UP adds up to ₹1,00,000 (balance cap ₹10,00,000).
+//   Customers only; audited (DEMO_BALANCE_RESET / DEMO_BALANCE_TOPPED_UP) and the customer is notified.
+const findCustomer = async (req, res) => {
+  const user = await UserModel.findById(req.params.id).select('name email role');
+  if (!user) {
+    res.status(404).json({ success: false, message: 'User not found.' });
+    return null;
+  }
+  if (user.role !== 'CUSTOMER') {
+    res.status(400).json({ success: false, message: 'Only customers have a FinGuard Pay demo account.' });
+    return null;
+  }
+  return user;
+};
+
+router.get(
+  '/users/:id/demo-account',
+  [param('id').isMongoId().withMessage('A valid user id is required')],
+  validate,
+  asyncHandler(async (req, res) => {
+    const user = await findCustomer(req, res);
+    if (!user) return;
+    res.status(200).json({ success: true, data: await getDemoAccountForAdmin(user._id) });
+  })
+);
+
+router.post(
+  '/users/:id/demo-balance',
+  demoBalanceRules,
+  validate,
+  asyncHandler(async (req, res) => {
+    const user = await findCustomer(req, res);
+    if (!user) return;
+    try {
+      const result = await changeDemoBalance({ admin: req.user, target: user, action: req.body.action, amount: req.body.amount, ip: req.ip });
+      res.status(200).json({
+        success: true,
+        message: req.body.action === 'RESET' ? 'Demo balance reset.' : 'Demo money added.',
+        data: result,
+      });
+    } catch (err) {
+      if (err instanceof PayError) return res.status(err.status).json({ success: false, message: err.message, data: err.data });
+      throw err;
+    }
   })
 );
 

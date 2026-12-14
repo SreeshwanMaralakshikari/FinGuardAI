@@ -78,6 +78,8 @@ export const AUDIT_ACTIONS = Object.freeze([
   'PAYEE_WATCHLISTED', 'PAYEE_UNWATCHLISTED', 'PAYEE_VIEWED',
   'STEP_UP_VERIFIED', 'STEP_UP_FAILED', 'STEP_UP_EXPIRED', 'STEP_UP_CANCELLED', 'STEP_UP_CODE_RESENT',
   'PAYMENT_METHOD_FROZEN', 'PAYMENT_METHOD_UNFROZEN', 'PAYMENT_REFUSED_FROZEN', // TEJAS D4
+  'UPI_PIN_SET', 'UPI_PIN_CHANGED', 'UPI_PIN_RESET', 'UPI_PIN_LOCKED', // TEJAS Pay-1
+  'DEMO_BALANCE_RESET', 'DEMO_BALANCE_TOPPED_UP',                     // TEJAS Pay-1 (admin)
 ]);
 /** R4: the customer's answer to "Was this you?" on a held / blocked payment. */
 export const CUSTOMER_RESPONSES = Object.freeze(['CONFIRMED', 'DISPUTED']);
@@ -85,9 +87,21 @@ export const CUSTOMER_RESPONSES = Object.freeze(['CONFIRMED', 'DISPUTED']);
 /**
  * TEJAS D3 adds STEP_UP_CODE: the simulated SMS that carries a security code (and the check's outcome).
  * TEJAS D4 adds PAYMENT_CONTROL: a payment method was frozen or unfrozen on the account.
+ * TEJAS Pay-1 adds PAY_UPDATE: FinGuard Pay account news (money received, UPI PIN set / changed / locked, a payment
+ * that could not be sent, an administrator's demo-balance change).
  */
 export const NOTIFICATION_TYPES = Object.freeze([
   'FRAUD_ALERT', 'CASE_ASSIGNED', 'CASE_STATUS_CHANGED', 'CUSTOMER_RESPONSE', 'STEP_UP_CODE', 'PAYMENT_CONTROL',
+  'PAY_UPDATE',
 ]);
+/** TEJAS Pay-1: who a FinGuard Pay payment goes to — a person (P2P) or a merchant (P2M). */
+export const PAY_KINDS = Object.freeze(['PERSON', 'MERCHANT']);
+/**
+ * TEJAS Pay-1: what happened to the money of a FinGuard Pay payment (services/payService.js).
+ *   RESERVED    = set aside while the payment waits for its security code or for the fraud team (not yet sent);
+ *   DEBITED     = taken from the demo account (and, for another customer, credited to theirs);
+ *   NOT_DEBITED = nothing was taken (blocked, cancelled, failed check, confirmed fraud, or the balance fell short).
+ */
+export const PAY_SETTLEMENTS = Object.freeze(['RESERVED', 'DEBITED', 'NOT_DEBITED']);
 /** TEJAS D1: how a payee got onto the watchlist (models/PayeeWatchlistModel.js). */
 export const WATCHLIST_SOURCES = Object.freeze(['CONFIRMED_FRAUD', 'ANALYST_REPORT']);

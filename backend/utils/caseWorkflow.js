@@ -44,6 +44,7 @@ import updateDeviceReputation from './updateDeviceReputation.js';
 import { formatRupees } from './normalize.js';
 import { withUserLock } from './userLock.js';
 import { watchlistFromConfirmedFraud } from '../services/payeeService.js';
+import { settlePayLocked } from '../services/payService.js';
 
 export const CLOSED_STATUSES = Object.freeze(['RESOLVED', 'DISMISSED']);
 
@@ -69,16 +70,32 @@ export const describeTransition = (from, to) => {
  */
 export const OUTCOME_TITLES = Object.freeze({ DISMISSED: 'Flagged Transaction Cleared', RESOLVED: 'Fraud Confirmed' });
 
-const outcomeMessage = ({ status, transaction, released }) => {
+/**
+ * TEJAS Pay-1: what happened to the money of a FinGuard Pay payment, in words (payService header). A payment that was
+ * HELD had its money set aside: released → sent, confirmed fraud → given back. One that was BLOCKED when it was made
+ * never took money, so a release does not send it now (the customer may already have paid again).
+ */
+const payMoneyNote = ({ status, previousStatus, released }) => {
+  if (status === 'DISMISSED' && released) {
+    return previousStatus === 'HELD'
+      ? ' The money has been sent.'
+      : ' The payment had been stopped, so no money was taken. You can pay again if you still need to.';
+  }
+  if (status === 'RESOLVED' && previousStatus === 'HELD') return ' The money set aside for it is available to you again.';
+  return '';
+};
+
+const outcomeMessage = ({ status, transaction, released, previousStatus }) => {
   const what = transaction
     ? `your transaction ${transaction.publicId} of ₹${formatRupees(transaction.amount)} at ${transaction.merchantName}`
     : 'your flagged transaction';
+  const money = transaction?.pay ? payMoneyNote({ status, previousStatus, released }) : '';
 
   if (status === 'DISMISSED') {
     return {
       title: OUTCOME_TITLES.DISMISSED,
       message: released
-        ? `Our fraud team reviewed ${what} and found no fraud. It has been released and is now approved.`
+        ? `Our fraud team reviewed ${what} and found no fraud. It has been released and is now approved.${money}`
         : `Our fraud team reviewed ${what} and found no fraud. The alert has been closed.`,
     };
   }
@@ -86,7 +103,7 @@ const outcomeMessage = ({ status, transaction, released }) => {
   const blocked = transaction?.status === 'BLOCKED';
   return {
     title: OUTCOME_TITLES.RESOLVED,
-    message: `Our fraud team reviewed ${what} and confirmed it as fraudulent.${blocked ? ' The payment has been blocked.' : ' The alert has been closed.'}`,
+    message: `Our fraud team reviewed ${what} and confirmed it as fraudulent.${blocked ? ' The payment has been blocked.' : ' The alert has been closed.'}${money}`,
   };
 };
 
@@ -186,6 +203,8 @@ export const applyCaseOutcome = async ({ fraudCase, status, analyst, ip = '' }) 
             )));
         // B-03: the released transaction is trusted now — rebuild the baseline.
         if (released) await bestEffort('behaviour profile rebuild', () => calcBehaviorProfile(transactionBefore.userId));
+        // TEJAS Pay-1: a FinGuard Pay payment that was HELD now sends its money (released) or gives it back (blocked).
+        if (transactionBefore.pay) await bestEffort('FinGuard Pay settlement', () => settlePayLocked({ userId: transactionBefore.userId }));
       }));
   }
 
@@ -206,7 +225,7 @@ export const applyCaseOutcome = async ({ fraudCase, status, analyst, ip = '' }) 
       recipientId,
       recipientRole: 'CUSTOMER',
       type: 'FRAUD_ALERT',
-      ...outcomeMessage({ status, transaction, released }),
+      ...outcomeMessage({ status, transaction, released, previousStatus: transactionBefore?.status }),
       relatedEntityId: alert?._id ?? fraudCase.fraudAlertId,
       relatedEntityType: 'FRAUD_ALERT',
     }));

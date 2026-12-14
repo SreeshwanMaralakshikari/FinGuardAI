@@ -1,4 +1,4 @@
-import { body, header, param } from 'express-validator';
+import { body, header, param, query } from 'express-validator';
 import { PAYMENT_METHODS, CUSTOMER_RESPONSES } from '../utils/enums.js';
 import { VPA_PATTERN, VPA_MAX_LENGTH, normalizeVpa } from '../utils/payee.js';
 
@@ -118,4 +118,72 @@ export const stepUpVerifyRules = [
 export const paymentControlRules = [
   param('method').isIn([...PAYMENT_METHODS]).withMessage(`Payment method must be one of ${PAYMENT_METHODS.join(', ')}`),
   body('frozen').isBoolean({ strict: true }).withMessage('frozen must be true or false'),
+];
+
+// ── TEJAS Pay-1: FinGuard Pay ────────────────────────────────────────────────────────────────────────────
+/** A UPI PIN field: exactly 6 digits (no trimming: a PIN is typed on a keypad). */
+const pinField = (field, message = 'The UPI PIN must be exactly 6 digits') =>
+  body(field).isString().withMessage(message).bail().matches(/^\d{6}$/).withMessage(message);
+
+/** The payee's UPI ID in a query (?upiId=) or body field. */
+const upiIdRule = (location) => location('upiId')
+  .isString().withMessage(VPA_MESSAGE.replace('Payee UPI ID', 'UPI ID')).bail()
+  .isLength({ max: VPA_MAX_LENGTH }).withMessage(VPA_MESSAGE.replace('Payee UPI ID', 'UPI ID')).bail()
+  .customSanitizer(normalizeVpa)
+  .matches(VPA_PATTERN).withMessage(VPA_MESSAGE.replace('Payee UPI ID', 'UPI ID'));
+
+/** GET /customer-api/pay/lookup?upiId= */
+export const payLookupRules = [upiIdRule(query)];
+
+/** PUT /customer-api/pay/pin { newPin, currentPin? } (currentPin is required by the service when a PIN exists) */
+export const paySetPinRules = [
+  pinField('newPin', 'The new UPI PIN must be exactly 6 digits'),
+  body('currentPin').optional({ values: 'null' }).isString().withMessage('Enter your current 6-digit UPI PIN').bail()
+    .matches(/^\d{6}$/).withMessage('Enter your current 6-digit UPI PIN'),
+];
+
+/** POST /customer-api/pay/pin/reset { password, newPin } */
+export const payResetPinRules = [
+  body('password').isString().withMessage('Enter your account password').bail()
+    .notEmpty().withMessage('Enter your account password')
+    .isLength({ max: 200 }).withMessage('Enter your account password'),
+  pinField('newPin', 'The new UPI PIN must be exactly 6 digits'),
+];
+
+/** POST /customer-api/pay/balance { pin } */
+export const payBalanceRules = [pinField('pin')];
+
+/**
+ * POST /customer-api/pay { upiId, amount, note?, pin, deviceId, location } (+ optional Idempotency-Key).
+ * Amount: ₹1 to ₹1,00,000 (one UPI payment; payService.PAY_POLICY), at most 2 decimals.
+ */
+export const payRules = [
+  upiIdRule(body),
+  body('amount')
+    .custom((value) => typeof value === 'number' || typeof value === 'string')
+    .withMessage('Amount must be a number').bail()
+    .isFloat({ min: 1, max: 100_000 }).withMessage('Amount must be at least ₹1 and at most ₹1,00,000')
+    .toFloat()
+    .customSanitizer(roundToPaise),
+  body('note')
+    .optional({ values: 'null' })
+    .isString().withMessage('Note must be text').bail()
+    .trim()
+    .isLength({ max: 50 }).withMessage('Note cannot exceed 50 characters'),
+  pinField('pin'),
+  ...submitTransactionRules.filter((chain) => ['location', 'location.city', 'location.country', 'deviceId', 'Idempotency-Key']
+    .includes(chain.builder.fields[0])),
+];
+
+/** POST /admin-api/users/:id/demo-balance { action: RESET | TOP_UP, amount? } */
+export const demoBalanceRules = [
+  param('id').isMongoId().withMessage('A valid user id is required'),
+  body('action').isIn(['RESET', 'TOP_UP']).withMessage('action must be RESET or TOP_UP'),
+  body('amount')
+    .if(body('action').equals('TOP_UP'))
+    .custom((value) => typeof value === 'number' || typeof value === 'string')
+    .withMessage('Amount must be a number').bail()
+    .isFloat({ min: 1, max: 100_000 }).withMessage('A top-up must be at least ₹1 and at most ₹1,00,000')
+    .toFloat()
+    .customSanitizer(roundToPaise),
 ];

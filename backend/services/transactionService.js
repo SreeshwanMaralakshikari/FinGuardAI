@@ -12,6 +12,9 @@
  *        rule engine checkFraud — services/scoringService.js)
  *     3. insert the transaction with its TXN public id in one write (AUD-05)
  *     TEJAS D4: a payment method the customer froze is refused first (nothing stored, paymentControlService.js)
+ *     TEJAS Pay-1: a FinGuard Pay payment (args.pay) is then checked for its UPI PIN, the daily limits and the balance
+ *       (nothing stored when refused, payService.preparePayLocked); once stored, its money is set aside or taken
+ *       (payService.settlePayLocked)
  *     4. MEDIUM+ → FraudAlert (C-02 idempotent retry), audit, customer notification, socket event
  *        TEJAS D3: a MEDIUM payment is stored as PENDING_STEP_UP with a security check; its code is sent after the
  *        alert (services/stepUpService.js ends the check: APPROVED, BLOCKED or CANCELLED)
@@ -38,6 +41,7 @@ import { buildPayee } from '../utils/payee.js';
 import { computePayeeSignals, customerPayeeView, plainPayee } from './payeeService.js';
 import { newChallenge, initialStepUp, deliverCode, publicStepUp } from './stepUpService.js';
 import { assertMethodNotFrozenLocked } from './paymentControlService.js';
+import { preparePayLocked, initialSettlement, settlePayLocked, publicPay } from './payService.js';
 import TransactionModel from '../models/TransactionModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
 import BehaviorProfileModel from '../models/BehaviorProfileModel.js';
@@ -147,6 +151,7 @@ export const buildTransactionResponse = (txn, alert) => ({
   payee: plainPayee(txn.payee),                       // TEJAS D1 (null before D1)
   payeeSignals: customerPayeeView(txn.payeeSignals),  // TEJAS D1: the customer's own view only
   stepUp: publicStepUp(txn.stepUp),                   // TEJAS D3 (null when no security check was needed)
+  ...(txn.pay?.kind ? { pay: publicPay(txn.pay) } : {}), // TEJAS Pay-1: only on FinGuard Pay payments
 });
 
 /**
@@ -164,6 +169,7 @@ export const customerTransactionView = (txn) => {
   }
   if (out.payeeSignals !== undefined) out.payeeSignals = customerPayeeView(out.payeeSignals);
   if (out.stepUp !== undefined) out.stepUp = publicStepUp(out.stepUp); // TEJAS D3
+  if (out.pay !== undefined) out.pay = publicPay(out.pay);             // TEJAS Pay-1: no internal ids
   delete out.stepUpSecret;
   delete out.idempotencyKey;
   return out;
@@ -226,12 +232,15 @@ const findReplay = async (userId, idempotencyKey) => {
  *                                     location, payeeVpa?, idempotencyKey? } — already validated / sanitised
  * @param {{ ip?: string, simulated?: boolean }} [args.context]  request context (client ip for the audit trail;
  *                                   `simulated` is set ONLY by the admin simulation generator, never from a request, A-08)
+ * @param {{ payee: object, note?: string, pin: string }} [args.pay]  TEJAS Pay-1: set only by the FinGuard Pay route
+ *                                   (payee = payService.lookupPayee result; the payload then carries paymentMethod UPI
+ *                                   and the payee's UPI ID). The PIN, limits and balance are checked inside the lock.
  * @returns {Promise<{ transaction: object, alert: object|null, fraud: object, replayed: boolean }>}
  *   `replayed` is true when `payload.idempotencyKey` matched an earlier transaction of this user: that
  *   transaction is returned and NOTHING is written. The payload of a replay is ignored (the original
  *   result wins even when amount / merchant differ).
  */
-export const processTransaction = async ({ user, payload, context = {} }) => {
+export const processTransaction = async ({ user, payload, context = {}, pay = null }) => {
   const { amount, merchantName, merchantCategory, paymentMethod, deviceId, idempotencyKey } = payload;
   const location = pickLocation(payload.location);
   const payee = buildPayee({ payeeVpa: payload.payeeVpa, merchantName }); // TEJAS D1
@@ -255,6 +264,12 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
     //     (PaymentMethodFrozenError, audited as PAYMENT_REFUSED_FROZEN). Inside the lock, so it sees every freeze
     //     that finished before this payment started.
     await assertMethodNotFrozenLocked({ userId, paymentMethod, amount, merchantName, ip });
+
+    // 0c. TEJAS Pay-1: a FinGuard Pay payment needs the right UPI PIN, room in today's limits and enough balance.
+    //     Refused → PayError, nothing stored. Inside the lock, so two payments can never spend the same rupee.
+    const payFields = pay
+      ? await preparePayLocked({ user, payee: pay.payee, note: pay.note, pin: pay.pin, amount, ip })
+      : null;
 
     // 1. Load live thresholds — never hardcode (D-P4-08)
     //    AUD-18: .lean() — a hydrated Mongoose document must not reach the threshold merge.
@@ -350,6 +365,7 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
         estimatedLoss,
         status,
         ...(challenge ? { stepUp: initialStepUp(challenge), stepUpSecret: challenge.secret } : {}),
+        ...(payFields ? { pay: { ...payFields, settlement: initialSettlement(status), ...(status === 'BLOCKED' ? { settledAt: new Date() } : {}) } } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(simulated ? { isSimulated: true } : {}), // A-08
       });
@@ -365,6 +381,13 @@ export const processTransaction = async ({ user, payload, context = {} }) => {
 
     // 7. Public ID was assigned atomically at insert time (AUD-05)
     const { publicId } = transaction;
+
+    // 7b. TEJAS Pay-1: an approved FinGuard Pay payment is paid now (money taken, payee credited). Best effort: the
+    //     payment is saved with its money set aside, and the next settle (any account or activity read) finishes it.
+    if (payFields) {
+      await bestEffort('FinGuard Pay settlement', () => settlePayLocked({ userId }));
+      transaction = (await bestEffort('re-read after settlement', () => TransactionModel.findById(transaction._id))) ?? transaction;
+    }
 
     // 8. MEDIUM+ risk: create FraudAlert and Customer notification.
     //    Everything here runs after the transaction was saved, so all of it

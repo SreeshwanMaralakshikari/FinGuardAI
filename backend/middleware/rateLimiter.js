@@ -112,6 +112,32 @@ export const paymentControlLimiter = rateLimit({
 });
 
 /**
+ * payPinLimiter — TEJAS Pay-1, the UPI PIN routes (set / change / reset with the password / check balance): 10 per
+ * minute per user. Wrong PINs are already capped at 3 before a lock; this also slows password guessing on the reset.
+ */
+export const payPinLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { success: false, message: 'Too many UPI PIN requests. Please wait a minute.' },
+});
+
+/**
+ * payLookupLimiter — TEJAS Pay-1, "who is this UPI ID?" (GET /customer-api/pay/lookup): 60 per minute per user, so
+ * the names behind UPI IDs cannot be collected in bulk.
+ */
+export const payLookupLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { success: false, message: 'Too many UPI ID lookups. Please wait a minute.' },
+});
+
+/**
  * simulationLimiter — applied to POST /admin-api/simulation/generate (A-08), AFTER validation so a malformed body
  * costs nothing. Each call runs up to 100 payments through the real pipeline, so an admin gets 10 per hour
  * (keyed by user id, falls back to IP).

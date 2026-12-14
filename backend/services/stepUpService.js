@@ -36,6 +36,7 @@ import createAuditLog from '../utils/createAuditLog.js';
 import updateTrustScore from '../utils/updateTrustScore.js';
 import updateDeviceReputation from '../utils/updateDeviceReputation.js';
 import { withUserLock } from '../utils/userLock.js';
+import { settlePayLocked } from './payService.js';
 import { formatRupees } from '../utils/normalize.js';
 import { getIO } from '../utils/socketManager.js';
 import { resolveThresholds, decisionForScore } from './fraudDetectionService.js';
@@ -246,6 +247,9 @@ const settleLocked = async ({ transaction, outcome, attempts, ip, now = Date.now
       relatedEntityId: updated._id, relatedEntityType: 'TRANSACTION',
     }));
   }
+
+  // TEJAS Pay-1: a FinGuard Pay payment's money set aside is now taken (VERIFIED) or released (anything else).
+  if (updated.pay) await bestEffort('FinGuard Pay settlement', () => settlePayLocked({ userId, now }));
 
   // Pending payments were not counted; now this one is decided (or cancelled, which still does not count).
   await Promise.all([

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import {
   PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES,
   SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES, SCORE_RULES,
-  ML_CHALLENGER_FEATURE_KEYS, STEP_UP_METHODS, STEP_UP_OUTCOMES,
+  ML_CHALLENGER_FEATURE_KEYS, STEP_UP_METHODS, STEP_UP_OUTCOMES, PAY_KINDS, PAY_SETTLEMENTS,
 } from '../utils/enums.js';
 
 const { Schema } = mongoose;
@@ -130,6 +130,27 @@ const stepUpSecretSchema = new Schema(
   { _id: false }
 );
 
+// TEJAS Pay-1: a payment made in the FinGuard Pay screens (simulated UPI app). Absent on every other payment (the
+// "Submit a transaction" form, the demo generator, older data). Money moves only through services/payService.js.
+const paySchema = new Schema(
+  {
+    kind:         { type: String, enum: [...PAY_KINDS], required: true },     // person (P2P) or merchant (P2M)
+    note:         { type: String, trim: true, maxlength: 50, default: '' },   // the customer's remark ("for dinner")
+    upiRef:       { type: String, required: true, match: /^\d{12}$/ },        // 12-digit reference number (simulated)
+    accountLast4: { type: String, required: true, match: /^\d{4}$/ },         // the paying demo account
+    fromUpiId:    { type: String, required: true, maxlength: 100 },           // the payer's own UPI ID
+    fromName:     { type: String, required: true, maxlength: 100 },           // the payer's registered name
+    toName:       { type: String, maxlength: 200 },                           // the payee's registered name (null = not in the directory)
+    toUserId:     { type: Schema.Types.ObjectId, ref: 'User' },               // the payee, when it is another customer
+    verifiedMerchant: { type: Boolean },
+    settlement:   { type: String, enum: [...PAY_SETTLEMENTS], required: true },
+    settledAt:    { type: Date },                                             // when the money was taken (or released)
+    balanceAfter: { type: Number, min: 0 },                                   // ₹ left in the account right after the debit
+    failure:      { type: String, enum: ['INSUFFICIENT_BALANCE'] },           // approved, but the money could not be sent
+  },
+  { _id: false }
+);
+
 const transactionSchema = new Schema(
   {
     publicId: {
@@ -250,6 +271,9 @@ const transactionSchema = new Schema(
       type: stepUpSecretSchema,
       select: false,
     },
+    pay: {
+      type: paySchema,        // TEJAS Pay-1: only on FinGuard Pay payments
+    },
     // B-03: set when an analyst DISMISSES the case and the HELD / BLOCKED payment is released to
     // APPROVED. calcBehaviorProfile treats such a transaction as trusted (an APPROVED MEDIUM one,
     // never reviewed, still is not). Absent on every other transaction.
@@ -286,6 +310,11 @@ transactionSchema.index({ userId: 1, deviceId: 1 });
 // TEJAS D1: payee history (first payment, distinct senders and inflow in 24 h) and "has this customer paid this payee".
 transactionSchema.index({ 'payee.key': 1, timestamp: -1 });
 transactionSchema.index({ userId: 1, 'payee.key': 1 });
+// TEJAS Pay-1: money received by a customer (their FinGuard Pay activity). Partial: only payments to a customer.
+transactionSchema.index(
+  { 'pay.toUserId': 1, timestamp: -1 },
+  { partialFilterExpression: { 'pay.toUserId': { $exists: true } } }
+);
 // A-08: counting / clearing simulated data; sparse = only the (few) simulated documents are indexed.
 transactionSchema.index({ isSimulated: 1 }, { sparse: true });
 

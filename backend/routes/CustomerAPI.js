@@ -29,11 +29,15 @@ import BehaviorProfileModel from '../models/BehaviorProfileModel.js';
 import NotificationModel from '../models/NotificationModel.js';
 import DeviceReputationModel from '../models/DeviceReputationModel.js';
 import UserModel from '../models/UserModel.js';
+import PayAPI from './PayAPI.js';
 
 const router = express.Router();
 
 // ── RBAC: all routes under /customer-api require CUSTOMER role ─────────────────
 router.use(verifyToken, authorizeRoles('CUSTOMER'));
+
+// ── TEJAS Pay-1: FinGuard Pay (/customer-api/pay/…, routes/PayAPI.js) — after the RBAC line, so customers only ──
+router.use('/pay', PayAPI);
 
 // ── POST /customer-api/transactions ───────────────────────────────────────────
 // A-09: thin handler — validation here, the orchestration in services/transactionService.js.

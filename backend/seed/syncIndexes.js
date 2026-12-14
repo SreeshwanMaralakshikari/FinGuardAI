@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import mongoose from 'mongoose';
 import { getMongoDbName } from '../config/mongoUri.js';
 import AuditLogModel from '../models/AuditLogModel.js';
+import BankAccountModel from '../models/BankAccountModel.js';
 import BehaviorProfileModel from '../models/BehaviorProfileModel.js';
 import DeviceReputationModel from '../models/DeviceReputationModel.js';
 import FraudAlertModel from '../models/FraudAlertModel.js';
@@ -30,6 +31,7 @@ export const ALL_MODELS = Object.freeze([
   UserModel, TransactionModel, FraudAlertModel, FraudCaseModel, NotificationModel,
   AuditLogModel, DeviceReputationModel, BehaviorProfileModel, SystemConfigModel,
   PayeeWatchlistModel, // TEJAS D1
+  BankAccountModel,    // TEJAS Pay-1
 ]);
 
 /** Throws when the connection string is missing, blank or still a template. @returns {string[]} warnings */

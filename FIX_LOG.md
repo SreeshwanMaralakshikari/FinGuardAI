@@ -3,6 +3,48 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS Pay-1a fix 1: audit lookups in the new database tests (14 Dec 2026)
+
+Laptop run of `tejas.pay.api.test.js`: 16/19. The three failures were the test's own audit-log queries: they filtered on
+`userId`, but audit entries store the person as `actorId`, so they counted 0. The app wrote the entries correctly. The
+five queries now use `actorId`. Test only; no app code changed.
+
+## TEJAS Pay-1a: FinGuard Pay backend — demo bank account, UPI PIN, app-style payments (14 Dec 2026)
+
+Backend of the app-style UPI payments (decision 16). Everything is simulated: no real money, no real UPI, no real bank.
+The screens follow in Pay-1b; the "Submit a transaction" form is unchanged.
+
+- **Demo bank account** (`models/BankAccountModel.js`): one per customer, created on first use with ₹50,000; balance
+  kept in paise (integer); the customer's own UPI ID `<name><3 digits>@fgpay`; account ending (4 digits).
+- **UPI PIN**: 6 digits chosen by the customer in the app (never sent by email or SMS), stored only as a bcrypt hash
+  (`select: false`), separate from the login password. Weak PINs (111111, 123456, …) refused. Changing it needs the
+  current PIN; "forgot PIN" uses the account password. 3 wrong PINs lock PIN payments for 30 minutes (shorter than a
+  real bank, for demos). Audited `UPI_PIN_SET / _CHANGED / _RESET / _LOCKED`; change, reset and lock are notified.
+- **Paying** (`routes/PayAPI.js`, mounted at `/customer-api/pay`; logic in `services/payService.js`): a FinGuard Pay
+  payment is an ordinary UPI payment for the fraud engines (`processTransaction` with the payee's UPI ID), so rules,
+  ML, payee signals, the security code (D3) and payment controls (D4) apply unchanged. Before scoring, inside the
+  customer's lock: PIN, daily limits (₹1,00,000 and 20 payments per India-time day), available balance. A refused
+  payment is never stored. 12-digit reference number; note up to 50 characters; person (P2P, category
+  `P2P_TRANSFER`) or merchant (category from the directory).
+- **Money follows the status** (`Transaction.pay.settlement`): blocked when made → `NOT_DEBITED`; otherwise set aside
+  (`RESERVED`) and then sent (`DEBITED`, payee customer credited and notified) when APPROVED, or released
+  (`NOT_DEBITED`) when blocked / cancelled. Hooks: after storing, when a security check ends (`stepUpService`), when a
+  case closes (`caseWorkflow`, with the money explained in the customer's outcome message). A payment that was BLOCKED
+  when made never sends money, even if later cleared (the customer may already have paid again). Settlement is
+  idempotent and re-run on every account/activity read, so it heals itself after a crash.
+- **Demo directory** (`utils/payDirectory.js`): 9 merchants (two high-risk: casino, crypto) and 4 people with
+  registered names (the simulated "verify name" step); other customers are found by their UPI ID. Unknown UPI IDs can
+  still be paid, without a name.
+- **Routes:** `GET account`, `PUT pin`, `POST pin/reset`, `POST balance` (PIN needed, like "Check balance"),
+  `GET lookup`, `GET contacts`, `GET recent` ("Pay again"), `GET activity` (sent + received; the receiver sees only
+  name, UPI ID, amount, note, reference), `POST /` (+ Idempotency-Key). Own limiters for PIN (10/min) and lookups (60/min).
+- **Admin:** `GET /admin-api/users/:id/demo-account`, `POST /admin-api/users/:id/demo-balance` (`RESET` / `TOP_UP`
+  up to ₹1,00,000, cap ₹10,00,000), customers only, audited `DEMO_BALANCE_RESET / _TOPPED_UP`, customer notified.
+- **Other:** notification type `PAY_UPDATE`; enums `PAY_KINDS`, `PAY_SETTLEMENTS`; partial index on `pay.toUserId`;
+  `BankAccount` added to `db:sync-indexes`. The `pay` key appears in payment responses only for FinGuard Pay payments,
+  so the pinned response shapes of the Submit form are unchanged.
+- **Tests:** `tejas.pay.units.test.js` (26, no database) and `tejas.pay.api.test.js` (19, database).
+
 ## TEJAS D4 fix 1: flaky case-assignment race test (14 Dec 2026)
 
 Laptop run: 792/793. `cases.test.js` "two analysts grabbing an OPEN case at once" got 200 + 200. The route is right
