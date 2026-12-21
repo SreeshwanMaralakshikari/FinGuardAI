@@ -3,6 +3,41 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS Pay-2: pay by phone number, saved contacts, payee warnings in tiers (21 Dec 2026)
+
+What UPI apps added against scams, simulated: the telecom **Financial Fraud Risk Indicator** list (numbers marked
+Medium / High / Very High risk), the name check when a saved contact's name differs from the bank-registered name,
+and paying by mobile number. The "Submit a transaction" form is unchanged.
+
+- **Demo phone numbers** (`utils/payDirectory.js`, `BankAccountModel.mobile`): every account gets a number starting
+  with 57 (older accounts get one on their next use), demo people have numbers starting 5811…, so no real number is
+  ever used. Lookup `GET /customer-api/pay/lookup?mobile=` (+91 / spaces / leading 0 accepted). A lookup by UPI ID
+  never reveals anyone's number; the number is stored on the payment as `pay.viaMobile`.
+- **Simulated fraud-risk number list** (three hidden scam profiles, not in the demo contacts):
+  `prize.claims@fgpay` 5900000303 MEDIUM, `kyc.update.desk@fgpay` 5900000202 HIGH,
+  `quickloan.help@fgpay` 5900000101 VERY HIGH (the tier applies whether paid by number or by UPI ID).
+- **Payee warning in tiers** (`payService.assessPayeeRisk`, in every lookup as `risk: { tier, reasons }`):
+  number list → its tier; watchlist CONFIRMED_FRAUD → VERY_HIGH; other watchlist entry → HIGH; mule pattern (new UPI
+  ID, ≥3 senders in 24 h) → HIGH, except verified merchants (shops are paid by many people); registered name unknown
+  → MEDIUM. `POST /customer-api/pay` checks again before the PIN (`checkPayeeRisk`): VERY_HIGH → 409
+  `PAYEE_RISK_BLOCKED`, audited `PAYMENT_REFUSED_RISKY_PAYEE`, nothing stored, no PIN attempt used; HIGH without
+  `acknowledgeRisk: true` → 409 `RISK_NOT_ACKNOWLEDGED`; MEDIUM / confirmed HIGH → allowed, the warning stored as
+  `pay.riskWarning` (fraud scoring is unchanged, so a watchlisted payee is still held).
+- **Saved contacts** (`GET/PUT/DELETE /customer-api/pay/saved-contacts`, max 50, A–Z, not the own UPI ID): the
+  customer's own name for a payee. Lookups add `savedAs` and `nameCheck` (MATCH when the two names share a word,
+  else MISMATCH), both stored on the payment.
+- **Screens:** Pay by "UPI ID / Mobile number" tabs (`?by=mobile`; "Pay phone number" on Pay home, which also shows
+  the own UPI number); every payee picked from a list is looked up first so its warning is current;
+  `components/pay/RiskBanner.jsx` (MEDIUM amber, HIGH red + "I understand the risk and still want to pay", VERY_HIGH
+  "Payment not allowed" with the 1930 helpline and no amount); name-mismatch caution; "Save contact / Rename
+  contact"; "My contacts" with remove; a 409 from the server brings the customer back to the warning. Customer
+  payment details ("Before paying") and the analyst Investigate panel list what was shown and done (`payCheckLines`).
+- **Tests:** backend `tejas.pay.units` (Pay-2 parts) and new `tejas.pay2.api.test.js` (phone lookup and payment,
+  older accounts, saved contacts and name check, the three list tiers, watchlist tiers with the analyst view, refusal
+  before the PIN, mule pattern and the verified-merchant exception); the Pay-1 DB tests now confirm the warning where
+  they pay a watchlisted payee. Frontend `tejas.pay2.test.jsx` (14). Browser check: Pay-2 40 screens and Pay-1 64
+  screens again, 1280/375 px, both themes, axe clean, no overflow.
+
 ## TEJAS Pay-1b: FinGuard Pay screens — the app-style payment flow (14 Dec 2026)
 
 The customer screens of FinGuard Pay (backend: Pay-1a). Our own name and look; every screen says it is a simulation.

@@ -132,8 +132,40 @@ const upiIdRule = (location) => location('upiId')
   .customSanitizer(normalizeVpa)
   .matches(VPA_PATTERN).withMessage(VPA_MESSAGE.replace('Payee UPI ID', 'UPI ID'));
 
-/** GET /customer-api/pay/lookup?upiId= */
-export const payLookupRules = [upiIdRule(query)];
+/** TEJAS Pay-2: a typed mobile number: 10 digits after removing spaces, "+91" or a leading 0. */
+const mobileDigits = (value) => {
+  let digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits;
+};
+const MOBILE_MESSAGE = 'Enter a 10-digit mobile number';
+
+/** GET /customer-api/pay/lookup?upiId= or ?mobile= (TEJAS Pay-2: pay by phone number) — exactly one of them. */
+export const payLookupRules = [
+  query().custom((q) => (q.upiId === undefined) !== (q.mobile === undefined))
+    .withMessage('Give either a UPI ID or a mobile number'),
+  upiIdRule(query).optional(),
+  query('mobile').optional()
+    .isString().withMessage(MOBILE_MESSAGE).bail()
+    .isLength({ max: 20 }).withMessage(MOBILE_MESSAGE).bail()
+    .customSanitizer(mobileDigits)
+    .matches(/^[5-9]\d{9}$/).withMessage(MOBILE_MESSAGE),
+];
+
+/** PUT /customer-api/pay/saved-contacts { upiId, nickname } */
+export const paySaveContactRules = [
+  upiIdRule(body),
+  body('nickname').isString().withMessage('Enter a name for this contact').bail()
+    .trim()
+    .isLength({ min: 1, max: 40 }).withMessage('A contact name has 1 to 40 characters'),
+];
+
+/** DELETE /customer-api/pay/saved-contacts/:upiId */
+export const payRemoveContactRules = [
+  param('upiId').isString().bail().isLength({ max: VPA_MAX_LENGTH }).customSanitizer(normalizeVpa)
+    .matches(VPA_PATTERN).withMessage('A valid UPI ID is required'),
+];
 
 /** PUT /customer-api/pay/pin { newPin, currentPin? } (currentPin is required by the service when a PIN exists) */
 export const paySetPinRules = [
@@ -171,6 +203,8 @@ export const payRules = [
     .trim()
     .isLength({ max: 50 }).withMessage('Note cannot exceed 50 characters'),
   pinField('pin'),
+  body('acknowledgeRisk').optional().isBoolean({ strict: true }).withMessage('acknowledgeRisk must be true or false'),
+  body('viaMobile').optional().isBoolean({ strict: true }).withMessage('viaMobile must be true or false'),
   ...submitTransactionRules.filter((chain) => ['location', 'location.city', 'location.country', 'deviceId', 'Idempotency-Key']
     .includes(chain.builder.fields[0])),
 ];

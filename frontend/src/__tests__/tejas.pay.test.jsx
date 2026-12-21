@@ -51,8 +51,8 @@ const paid = (o = {}) => ({
 
 /** api.get answers by path (anything else: an empty page). */
 function routeGet(map) {
-  api.get.mockImplementation(async (url) => (url in map
-    ? (typeof map[url] === 'function' ? map[url]() : map[url])
+  api.get.mockImplementation(async (url, config) => (url in map
+    ? (typeof map[url] === 'function' ? map[url](config) : map[url])
     : page([])));
 }
 const sendScreens = () => routeGet({ [P.ACCOUNT]: ok(ACCOUNT()), [P.CONTACTS]: ok(CONTACTS), [P.RECENT]: ok([]), [P.LOOKUP]: ok(DAILY) });
@@ -363,12 +363,14 @@ describe('paying', () => {
     expect(card).toHaveTextContent(/not in the demo directory/);
   });
 
-  it('demo contacts can be picked directly; "Pay again" (?to=) starts at the amount', async () => {
-    sendScreens();
+  it('demo contacts can be picked (looked up first, Pay-2); "Pay again" (?to=) starts at the amount', async () => {
+    const RAVI = { upiId: 'ravi.kumar@fgpay', found: true, kind: 'PERSON', name: 'Ravi Kumar', verifiedMerchant: false, onFinGuard: false, risk: { tier: 'NONE', reasons: [] } };
+    routeGet({ [P.ACCOUNT]: ok(ACCOUNT()), [P.CONTACTS]: ok(CONTACTS), [P.RECENT]: ok([]),
+      [P.LOOKUP]: (config) => ok(config.params.upiId === 'ravi.kumar@fgpay' ? RAVI : DAILY) });
     const first = renderApp(<PaySend />, { auth: signedIn(), route: '/customer/pay/send?view=contacts' });
     fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
     expect(await screen.findByTestId('payee-card')).toHaveTextContent('Ravi Kumar');
-    expect(api.get).not.toHaveBeenCalledWith(P.LOOKUP, expect.anything()); // the directory already names them
+    expect(api.get).toHaveBeenCalledWith(P.LOOKUP, { params: { upiId: 'ravi.kumar@fgpay' } }); // the current warning
     first.unmount();
 
     renderApp(<PaySend />, { auth: signedIn(), route: '/customer/pay/send?to=dailymart%40fgpay' });

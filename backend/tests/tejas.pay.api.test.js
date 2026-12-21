@@ -230,7 +230,8 @@ describe('paying', () => {
     const bea = await payer('Bea Receiver');
 
     const lookup = await ann.agent.get('/customer-api/pay/lookup').query({ upiId: bea.upiId.toUpperCase() });
-    expect(lookup.body.data).toEqual({ upiId: bea.upiId, found: true, kind: 'PERSON', name: 'Bea Receiver', verifiedMerchant: false, onFinGuard: true });
+    expect(lookup.body.data).toEqual({ upiId: bea.upiId, found: true, kind: 'PERSON', name: 'Bea Receiver', verifiedMerchant: false, onFinGuard: true,
+      risk: { tier: 'NONE', reasons: [] } }); // Pay-2: no warning; Bea's phone number is not revealed
 
     const res = await pay(ann.agent, { upiId: bea.upiId, amount: 500, note: 'rent share' });
     expect(res.status).toBe(201);
@@ -352,14 +353,14 @@ describe('money set aside until the payment is decided', () => {
     const an = await analyst();
     await watchlist('ravi.kumar@fgpay', an.user._id);
 
-    const first = await pay(agent, { upiId: 'ravi.kumar@fgpay', amount: 1000 });
+    const first = await pay(agent, { upiId: 'ravi.kumar@fgpay', amount: 1000, acknowledgeRisk: true }); // Pay-2: HIGH warning confirmed
     expect(first.body.data).toMatchObject({ status: 'HELD', pay: { kind: 'PERSON', settlement: 'RESERVED' } });
     expect((await balance(agent)).body.data).toEqual({ balance: 50000, reserved: 1000, available: 49000 });
     await closeCase(an, first.body.data.fraudAlert.id, 'DISMISSED');
     expect((await TransactionModel.findById(first.body.data.id).lean())).toMatchObject({ status: 'APPROVED', pay: { settlement: 'DEBITED', balanceAfter: 49000 } });
     expect((await latestNotice(user._id, 'FRAUD_ALERT')).message).toMatch(/The money has been sent\./);
 
-    const second = await pay(agent, { upiId: 'ravi.kumar@fgpay', amount: 1000 }); // same amount: only the watchlist scores
+    const second = await pay(agent, { upiId: 'ravi.kumar@fgpay', amount: 1000, acknowledgeRisk: true }); // same amount: only the watchlist scores
     expect(second.body.data.status).toBe('HELD');
     await closeCase(an, second.body.data.fraudAlert.id, 'RESOLVED');
     expect((await TransactionModel.findById(second.body.data.id).lean())).toMatchObject({ status: 'BLOCKED', pay: { settlement: 'NOT_DEBITED' } });
@@ -372,7 +373,7 @@ describe('money set aside until the payment is decided', () => {
     const an = await analyst();
     await watchlist('luckystar@fgpay', an.user._id); // watchlist 50 + casino 35 → CRITICAL
 
-    const res = await pay(agent, { upiId: 'luckystar@fgpay', amount: 500 });
+    const res = await pay(agent, { upiId: 'luckystar@fgpay', amount: 500, acknowledgeRisk: true });
     expect(res.body.data).toMatchObject({ status: 'BLOCKED', pay: { settlement: 'NOT_DEBITED' } });
     expect(res.body.data.pay.settledAt).toBeTruthy();
     await closeCase(an, res.body.data.fraudAlert.id, 'DISMISSED');
@@ -405,9 +406,11 @@ describe('contacts and lookups', () => {
     const lookup = (upiId) => agent.get('/customer-api/pay/lookup').query({ upiId });
     expect((await lookup('dailymart@fgpay')).body.data).toEqual({
       upiId: 'dailymart@fgpay', found: true, kind: 'MERCHANT', name: 'Daily Mart Supermarket', verifiedMerchant: true, category: 'GROCERY', onFinGuard: false,
+      risk: { tier: 'NONE', reasons: [] },
     });
     expect((await lookup('stranger@okaxis')).body.data).toEqual({
       upiId: 'stranger@okaxis', found: false, kind: 'PERSON', name: null, verifiedMerchant: false, onFinGuard: false,
+      risk: { tier: 'MEDIUM', reasons: ['The bank-registered name of this UPI ID could not be confirmed.'] }, // Pay-2
     });
     const own = (await account(agent)).body.data.account.upiId;
     expect((await lookup(own)).body.data).toMatchObject({ self: true });
@@ -419,7 +422,8 @@ describe('contacts and lookups', () => {
     const res = await pay(agent, { upiId: 'stranger@okaxis', amount: 200 });
     expect(res.status).toBe(201);
     expect(res.body.data).toMatchObject({ merchantName: 'stranger@okaxis', merchantCategory: 'P2P_TRANSFER', payee: { vpa: 'stranger@okaxis' } });
-    expect(res.body.data.pay).toMatchObject({ kind: 'PERSON', toName: null });
+    expect(res.body.data.pay).toMatchObject({ kind: 'PERSON', toName: null,
+      riskWarning: { tier: 'MEDIUM', reasons: ['The bank-registered name of this UPI ID could not be confirmed.'], acknowledged: false } });
   });
 });
 

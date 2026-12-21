@@ -79,12 +79,13 @@ export const API_PATHS = Object.freeze({
 
   // TEJAS Pay-1: FinGuard Pay (simulated UPI app) — backend routes/PayAPI.js
   PAY: Object.freeze({
-    PAY:        '/customer-api/pay',            // POST { upiId, amount, note?, pin, deviceId, location } + Idempotency-Key
+    PAY:        '/customer-api/pay',            // POST { upiId, amount, note?, pin, deviceId, location, acknowledgeRisk?, viaMobile? } + Idempotency-Key
     ACCOUNT:    '/customer-api/pay/account',    // GET → { account, limits, pinRules }
     PIN:        '/customer-api/pay/pin',        // PUT { newPin, currentPin? }
     PIN_RESET:  '/customer-api/pay/pin/reset',  // POST { password, newPin }
     BALANCE:    '/customer-api/pay/balance',    // POST { pin } → { balance, reserved, available }
-    LOOKUP:     '/customer-api/pay/lookup',     // GET ?upiId=
+    LOOKUP:     '/customer-api/pay/lookup',     // GET ?upiId= or ?mobile= (TEJAS Pay-2)
+    SAVED_CONTACTS: '/customer-api/pay/saved-contacts', // GET · PUT { upiId, nickname } · DELETE /:upiId (Pay-2)
     CONTACTS:   '/customer-api/pay/contacts',   // GET → demo directory
     RECENT:     '/customer-api/pay/recent',     // GET → "Pay again"
     ACTIVITY:   '/customer-api/pay/activity',   // GET ?page&limit → sent + received

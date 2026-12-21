@@ -35,7 +35,7 @@ import { RiskBadge, TxStatusBadge } from '../../components/common/Badges.jsx';
 import WasThisYou from '../../components/common/WasThisYou.jsx';
 import StepUpCheck, { StepUpOutcome } from '../../components/common/StepUpCheck.jsx';
 import { PENDING } from '../../utils/stepUp.js';
-import { SETTLEMENT_TEXT, formatUpiRef } from '../../utils/pay.js';
+import { SETTLEMENT_TEXT, formatUpiRef, payCheckLines } from '../../utils/pay.js';
 
 const EMPTY_FILTERS = { riskLevel: '', paymentMethod: '', startDate: '', endDate: '' };
 
@@ -183,6 +183,9 @@ export default function TransactionHistory() {
                   <DetailRow label="UPI reference"><span className="font-mono">{formatUpiRef(t.pay.upiRef)}</span></DetailRow>
                   <DetailRow label="Money">{t.pay.failure === 'INSUFFICIENT_BALANCE' ? 'Not sent: balance too low' : SETTLEMENT_TEXT[t.pay.settlement] ?? t.pay.settlement}</DetailRow>
                   {t.pay.note && <DetailRow label="Note">{t.pay.note}</DetailRow>}
+                  {payCheckLines(t.pay).length > 0 && (
+                    <DetailRow label="Before paying"><span data-testid="pay-checks">{payCheckLines(t.pay).join(' · ')}</span></DetailRow>
+                  )}
                 </>
               )}
             </dl>

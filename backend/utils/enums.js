@@ -80,6 +80,7 @@ export const AUDIT_ACTIONS = Object.freeze([
   'PAYMENT_METHOD_FROZEN', 'PAYMENT_METHOD_UNFROZEN', 'PAYMENT_REFUSED_FROZEN', // TEJAS D4
   'UPI_PIN_SET', 'UPI_PIN_CHANGED', 'UPI_PIN_RESET', 'UPI_PIN_LOCKED', // TEJAS Pay-1
   'DEMO_BALANCE_RESET', 'DEMO_BALANCE_TOPPED_UP',                     // TEJAS Pay-1 (admin)
+  'PAYMENT_REFUSED_RISKY_PAYEE',                                      // TEJAS Pay-2: very high-risk payee
 ]);
 /** R4: the customer's answer to "Was this you?" on a held / blocked payment. */
 export const CUSTOMER_RESPONSES = Object.freeze(['CONFIRMED', 'DISPUTED']);
@@ -103,5 +104,14 @@ export const PAY_KINDS = Object.freeze(['PERSON', 'MERCHANT']);
  *   NOT_DEBITED = nothing was taken (blocked, cancelled, failed check, confirmed fraud, or the balance fell short).
  */
 export const PAY_SETTLEMENTS = Object.freeze(['RESERVED', 'DEBITED', 'NOT_DEBITED']);
+/**
+ * TEJAS Pay-2: the warning a customer sees about a payee before paying (services/payService.assessPayeeRisk), in the
+ * tiers of the telecom Financial Fraud Risk Indicator that UPI apps use:
+ *   NONE · MEDIUM (warn, the customer may continue) · HIGH (warn, the customer must confirm) ·
+ *   VERY_HIGH (FinGuard Pay refuses the payment).
+ */
+export const PAYEE_RISK_TIERS = Object.freeze(['NONE', 'MEDIUM', 'HIGH', 'VERY_HIGH']);
+/** TEJAS Pay-2: the customer's saved name for a contact vs the bank-registered name. */
+export const NAME_CHECKS = Object.freeze(['MATCH', 'MISMATCH', 'UNKNOWN']);
 /** TEJAS D1: how a payee got onto the watchlist (models/PayeeWatchlistModel.js). */
 export const WATCHLIST_SOURCES = Object.freeze(['CONFIRMED_FRAUD', 'ANALYST_REPORT']);

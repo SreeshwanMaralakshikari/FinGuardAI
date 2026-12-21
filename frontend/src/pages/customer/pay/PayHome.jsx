@@ -1,7 +1,7 @@
 /**
  * @file src/pages/customer/pay/PayHome.jsx
  * @description TEJAS Pay-1: the home screen of FinGuard Pay (simulated UPI app). What a customer knows from a UPI
- *   app: their bank account and own UPI ID (with copy), "Check balance" (after the UPI PIN), quick actions, "Pay
+ *   app: their bank account, own UPI ID (with copy) and UPI number (TEJAS Pay-2: a demo mobile number others can pay), "Check balance" (after the UPI PIN), quick actions, "Pay
  *   again" with recent payees, today's limits and the latest activity. First visit: the demo account is created
  *   (₹50,000) and the customer is asked to create a UPI PIN. Also: where this browser "pays from" (the fraud rules
  *   need a city) and the payment sound switch.
@@ -13,7 +13,7 @@ import api from '../../../api/axios.js';
 import { API_PATHS } from '../../../utils/constants.js';
 import { BTN, INPUT, formatCurrency, formatDate } from '../../../utils/common.js';
 import { useFetch } from '../../../hooks/useFetch.js';
-import { getPayCity, setPayCity, PAY_CITIES, isPaySoundOn, setPaySoundOn } from '../../../utils/pay.js';
+import { getPayCity, setPayCity, PAY_CITIES, isPaySoundOn, setPaySoundOn, formatMobile } from '../../../utils/pay.js';
 import PageHeader from '../../../components/common/PageHeader.jsx';
 import LoadError from '../../../components/common/LoadError.jsx';
 import Alert from '../../../components/common/Alert.jsx';
@@ -24,6 +24,7 @@ import ActivityRow from '../../../components/pay/ActivityRow.jsx';
 
 const ACTIONS = [
   { to: '/customer/pay/send', label: 'Pay UPI ID', icon: 'send' },
+  { to: '/customer/pay/send?by=mobile', label: 'Pay phone number', icon: 'phone' },
   { to: '/customer/pay/send?view=contacts', label: 'Pay contacts', icon: 'users' },
   { to: '/customer/pay/history', label: 'History', icon: 'clock' },
   { to: '/customer/pay/pin', label: 'UPI PIN', icon: 'shield' },
@@ -75,6 +76,12 @@ export default function PayHome() {
                   <Icon name="copy" className="h-4 w-4" /> Copy UPI ID
                 </button>
               </div>
+              {acc.mobile && (
+                <p className="mt-1 text-xs text-gray-700">
+                  UPI number <span className="font-mono text-gray-900" data-testid="own-mobile">{formatMobile(acc.mobile)}</span>
+                  <span className="text-gray-600"> (demo number: others can pay you with it)</span>
+                </p>
+              )}
               {copied && <p className="mt-1 text-xs text-gray-700" role="status">{copied}</p>}
               {acc.pinSet && (
                 <button type="button" onClick={() => setBalanceOpen(true)} className={`${BTN.base} ${BTN.primary} ${BTN.sm} mt-3`}>Check balance</button>
@@ -95,7 +102,7 @@ export default function PayHome() {
             )}
 
             <nav aria-label="FinGuard Pay actions">
-              <ul className="grid grid-cols-4 gap-2">
+              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {ACTIONS.map((a) => (
                   <li key={a.label}>
                     <Link to={a.to} className="flex flex-col items-center gap-1 rounded-xl p-2 text-center text-xs font-medium text-gray-800 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary-500">

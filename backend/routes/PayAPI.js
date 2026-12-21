@@ -9,28 +9,32 @@
  *   PUT  /customer-api/pay/pin            { newPin, currentPin? }          → set (first time) or change the UPI PIN
  *   POST /customer-api/pay/pin/reset      { password, newPin }             → "forgot PIN" (account password)
  *   POST /customer-api/pay/balance        { pin }                          → { balance, reserved, available }
- *   GET  /customer-api/pay/lookup?upiId=  → who the UPI ID belongs to (registered name, merchant or person)
+ *   GET  /customer-api/pay/lookup?upiId= | ?mobile=  → who it belongs to (registered name, merchant or person), the
+ *        customer's saved name for it and the name check, and the payee warning tier (TEJAS Pay-2)
+ *   GET  /customer-api/pay/saved-contacts · PUT { upiId, nickname } · DELETE /saved-contacts/:upiId  (TEJAS Pay-2)
  *   GET  /customer-api/pay/contacts       → the demo directory (people, then merchants)
  *   GET  /customer-api/pay/recent         → "Pay again": recent payees
  *   GET  /customer-api/pay/activity       → sent and received FinGuard Pay payments (paginated)
- *   POST /customer-api/pay                { upiId, amount, note?, pin, deviceId, location } (+ Idempotency-Key)
+ *   POST /customer-api/pay                { upiId, amount, note?, pin, deviceId, location, acknowledgeRisk?, viaMobile? }
+ *        (+ Idempotency-Key)
  *        → 201 the payment (same shape as POST /customer-api/transactions, plus `pay`); 200 + replayed on a retry
  *   Refusals carry data.code: PIN_NOT_SET, PIN_INCORRECT (attemptsLeft), PIN_LOCKED (lockedUntil), PIN_FORMAT,
  *   PIN_TOO_SIMPLE, PIN_SAME, PASSWORD_INCORRECT, SELF_PAYMENT, DAILY_COUNT_LIMIT, DAILY_AMOUNT_LIMIT,
- *   INSUFFICIENT_BALANCE, and PAYMENT_METHOD_FROZEN (TEJAS D4, UPI frozen).
+ *   INSUFFICIENT_BALANCE, PAYEE_RISK_BLOCKED and RISK_NOT_ACKNOWLEDGED (TEJAS Pay-2, data.risk), NICKNAME_REQUIRED,
+ *   SELF_CONTACT, CONTACTS_FULL, and PAYMENT_METHOD_FROZEN (TEJAS D4, UPI frozen).
  */
 import express from 'express';
 import validate from '../middleware/validate.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { transactionLimiter, payPinLimiter, payLookupLimiter } from '../middleware/rateLimiter.js';
 import {
-  payLookupRules, paySetPinRules, payResetPinRules, payBalanceRules, payRules,
+  payLookupRules, paySetPinRules, payResetPinRules, payBalanceRules, payRules, paySaveContactRules, payRemoveContactRules,
 } from '../validators/transactionValidators.js';
 import { parsePagination, buildPagination } from '../utils/pagination.js';
 import { P2P_CATEGORY } from '../utils/payDirectory.js';
 import {
-  getAccount, setPin, resetPin, checkBalance, lookupPayee, publicPayee, getDirectory, getRecentPayees, getActivity,
-  PayError,
+  getAccount, setPin, resetPin, checkBalance, lookupPayee, lookupByMobile, publicPayee, getDirectory, getRecentPayees,
+  getActivity, getSavedContacts, saveContact, removeContact, checkPayeeRisk, PayError,
 } from '../services/payService.js';
 import { processTransaction, buildTransactionResponse } from '../services/transactionService.js';
 import { PaymentMethodFrozenError } from '../services/paymentControlService.js';
@@ -103,7 +107,10 @@ router.get(
   payLookupRules,
   validate,
   asyncHandler(async (req, res) => {
-    res.status(200).json({ success: true, data: publicPayee(await lookupPayee({ user: req.user, upiId: req.query.upiId })) });
+    const found = req.query.mobile !== undefined
+      ? await lookupByMobile({ user: req.user, mobile: req.query.mobile })
+      : await lookupPayee({ user: req.user, upiId: req.query.upiId });
+    res.status(200).json({ success: true, data: publicPayee(found) });
   })
 );
 
@@ -112,6 +119,38 @@ router.get(
   (req, res) => {
     res.status(200).json({ success: true, data: getDirectory() });
   }
+);
+
+router.get(
+  '/saved-contacts',
+  asyncHandler(async (req, res) => {
+    res.status(200).json({ success: true, data: await getSavedContacts({ userId: req.user._id }) });
+  })
+);
+
+router.put(
+  '/saved-contacts',
+  payLookupLimiter,
+  paySaveContactRules,
+  validate,
+  asyncHandler(async (req, res) => {
+    try {
+      const data = await saveContact({ user: req.user, upiId: req.body.upiId, nickname: req.body.nickname });
+      res.status(200).json({ success: true, message: 'Contact saved.', data });
+    } catch (err) {
+      sendRefusal(res, err);
+    }
+  })
+);
+
+router.delete(
+  '/saved-contacts/:upiId',
+  payLookupLimiter,
+  payRemoveContactRules,
+  validate,
+  asyncHandler(async (req, res) => {
+    res.status(200).json({ success: true, message: 'Contact removed.', data: await removeContact({ user: req.user, upiId: req.params.upiId }) });
+  })
 );
 
 router.get(
@@ -137,14 +176,17 @@ router.post(
   payRules,
   validate,
   asyncHandler(async (req, res) => {
-    const { upiId, amount, note, pin, deviceId, location } = req.body;
+    const { upiId, amount, note, pin, deviceId, location, acknowledgeRisk, viaMobile } = req.body;
     const payee = await lookupPayee({ user: req.user, upiId });
     if (payee.self) {
       return res.status(400).json({ success: false, message: 'You cannot pay your own UPI ID.', data: { code: 'SELF_PAYMENT' } });
     }
+    if (viaMobile) payee.viaMobile = true;
 
     let result;
     try {
+      // TEJAS Pay-2: a very high-risk payee is refused; a high-risk one needs the customer's confirmation
+      const riskWarning = await checkPayeeRisk({ user: req.user, payee, amount, acknowledged: acknowledgeRisk === true, ip: req.ip });
       result = await processTransaction({
         user: req.user,
         payload: {
@@ -158,7 +200,7 @@ router.post(
           idempotencyKey: req.get('Idempotency-Key') || undefined,
         },
         context: { ip: req.ip },
-        pay: { payee, note, pin },
+        pay: { payee, note, pin, riskWarning },
       });
     } catch (err) {
       return sendRefusal(res, err);

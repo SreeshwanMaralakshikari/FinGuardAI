@@ -27,6 +27,36 @@ export function newPinProblem(pin, again) {
 export const UPI_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}@[a-z]{2,32}$/;
 export const normalizeUpiId = (value) => String(value ?? '').normalize('NFKC').trim().toLowerCase();
 
+/**
+ * TEJAS Pay-2: a typed mobile number → 10 digits ("+91 58110 00001" → "5811000001"), '' when it is not one.
+ * Same rule as the server (services/payService.js normalizeMobile).
+ */
+export function normalizeMobile(value) {
+  let digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[5-9]\d{9}$/.test(digits) ? digits : '';
+}
+
+/** "5811000001" → "+91 58110 00001" ('' for nothing). */
+export const formatMobile = (mobile) => (mobile ? `+91 ${mobile.slice(0, 5)} ${mobile.slice(5)}` : '');
+
+/** A saved contact's name: at most 40 characters (the server's limit). */
+export const NICKNAME_MAX = 40;
+
+/**
+ * TEJAS Pay-2: the warning tiers shown before paying (the server decides the tier):
+ *   MEDIUM: an amber caution; HIGH: red, the customer must tick "I understand" to go on; VERY_HIGH: payment not allowed.
+ */
+export const RISK_TIER_TEXT = Object.freeze({
+  MEDIUM: 'Be careful',
+  HIGH: 'High risk',
+  VERY_HIGH: 'Payment not allowed',
+});
+
+/** The payee warning a refusal carried (409 PAYEE_RISK_BLOCKED / RISK_NOT_ACKNOWLEDGED), or null. */
+export const refusalRisk = (err) => err?.response?.data?.data?.risk ?? null;
+
 /** One FinGuard Pay payment: ₹1 to ₹1,00,000, at most 2 decimals. */
 export const MIN_AMOUNT = 1;
 export const MAX_AMOUNT = 100_000;
@@ -71,6 +101,25 @@ export const SETTLEMENT_TEXT = Object.freeze({
   RESERVED: 'Money set aside (not sent yet)',
   NOT_DEBITED: 'No money taken',
 });
+
+/**
+ * TEJAS Pay-2: what the customer saw and did before a payment (for the payment details and the analyst screen).
+ * @param {object|null|undefined} pay  Transaction.pay
+ * @returns {string[]} readable lines (none for a payment made before Pay-2 without these fields)
+ */
+export function payCheckLines(pay) {
+  if (!pay) return [];
+  const lines = [];
+  const w = pay.riskWarning;
+  if (w?.tier === 'HIGH') lines.push(`High-risk warning shown before paying${w.acknowledged ? '; the customer confirmed and went on' : ''}`);
+  else if (w?.tier === 'MEDIUM') lines.push('Caution shown before paying (medium risk)');
+  if (pay.savedAs) {
+    const check = { MATCH: ' (matches the registered name)', MISMATCH: ' (does not match the registered name)' }[pay.nameCheck] ?? '';
+    lines.push(`Saved contact "${pay.savedAs}"${check}`);
+  }
+  if (pay.viaMobile) lines.push('Paid by mobile number');
+  return lines;
+}
 
 /** The code of a refused FinGuard Pay request (`data.code` of the error answer), or ''. */
 export const refusalCode = (err) => err?.response?.data?.data?.code ?? '';

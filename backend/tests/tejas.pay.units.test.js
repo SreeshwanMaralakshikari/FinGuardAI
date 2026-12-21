@@ -8,11 +8,18 @@ import validate from '../middleware/validate.js';
 import {
   PAY_POLICY, toPaise, toRupees, isWeakPin, PIN_PATTERN, upiHandleFromName, makeUpiId, newUpiRef, startOfAppDay,
   accountView, publicPay, activityItem, initialSettlement, publicPayee, PayError,
+  makeMobile, normalizeMobile, formatMobile, nameCheck, PAYEE_RISK_TEXT,
 } from '../services/payService.js';
-import { DEMO_MERCHANTS, DEMO_PEOPLE, findInDirectory, directoryEntries, PAY_PROVIDER, P2P_CATEGORY } from '../utils/payDirectory.js';
+import {
+  DEMO_MERCHANTS, DEMO_PEOPLE, findInDirectory, directoryEntries, PAY_PROVIDER, P2P_CATEGORY, RISKY_NUMBERS, riskyNumberTier,
+  upiIdForDemoMobile, DEMO_MOBILE_PATTERN,
+} from '../utils/payDirectory.js';
 import { VPA_PATTERN } from '../utils/payee.js';
-import { payRules, paySetPinRules, payResetPinRules, payBalanceRules, payLookupRules, demoBalanceRules } from '../validators/transactionValidators.js';
-import { AUDIT_ACTIONS, NOTIFICATION_TYPES, PAY_KINDS, PAY_SETTLEMENTS } from '../utils/enums.js';
+import {
+  payRules, paySetPinRules, payResetPinRules, payBalanceRules, payLookupRules, demoBalanceRules, paySaveContactRules,
+  payRemoveContactRules,
+} from '../validators/transactionValidators.js';
+import { AUDIT_ACTIONS, NOTIFICATION_TYPES, PAY_KINDS, PAY_SETTLEMENTS, PAYEE_RISK_TIERS, NAME_CHECKS } from '../utils/enums.js';
 import { getZonedParts } from '../config/timeZone.js';
 import { defaultScoreThresholds } from '../services/fraudDetectionService.js';
 import TransactionModel from '../models/TransactionModel.js';
@@ -97,11 +104,13 @@ describe('the demo payee directory', () => {
     expect(findInDirectory('dailymart@fgpay')).toEqual({
       kind: 'MERCHANT', upiId: 'dailymart@fgpay', name: 'Daily Mart Supermarket', category: 'GROCERY', verifiedMerchant: true,
     });
-    expect(findInDirectory('ravi.kumar@fgpay')).toEqual({ kind: 'PERSON', upiId: 'ravi.kumar@fgpay', name: 'Ravi Kumar' });
+    expect(findInDirectory('ravi.kumar@fgpay')).toEqual({ kind: 'PERSON', upiId: 'ravi.kumar@fgpay', name: 'Ravi Kumar', mobile: '5811000001' });
     expect(findInDirectory('nobody@fgpay')).toBeNull();
     expect(DEMO_MERCHANTS.map((m) => m.category)).toEqual(expect.arrayContaining(['CASINO', 'CRYPTO_EXCHANGE']));
     const list = directoryEntries();
-    expect(list).toHaveLength(DEMO_MERCHANTS.length + DEMO_PEOPLE.length);
+    // the three scam profiles (numbers on the simulated fraud-risk list) are not offered as contacts
+    expect(list).toHaveLength(DEMO_MERCHANTS.length + DEMO_PEOPLE.length - RISKY_NUMBERS.size);
+    expect(list.map((e) => e.upiId)).not.toContain('quickloan.help@fgpay');
     expect(list[0].kind).toBe('PERSON');
     expect(list.at(-1).kind).toBe('MERCHANT');
     // a returned entry is a copy: changing it never changes the directory
@@ -150,8 +159,10 @@ describe('what each side may see', () => {
     for (const hidden of ['fraudScore', 'deviceId', 'riskLevel', 'TXN-2026', 'abc', 'payer']) expect(text).not.toContain(hidden);
   });
 
-  it('a lookup result never carries the payee customer\'s internal id', () => {
-    expect(publicPayee({ upiId: 'x1@fgpay', found: true, name: 'X', userId: 'secret' })).toEqual({ upiId: 'x1@fgpay', found: true, name: 'X' });
+  it('a lookup result never carries the payee customer\'s internal id, nor their number unless it was typed', () => {
+    expect(publicPayee({ upiId: 'x1@fgpay', found: true, name: 'X', userId: 'secret', mobile: '5712345678' })).toEqual({ upiId: 'x1@fgpay', found: true, name: 'X' });
+    expect(publicPayee({ upiId: 'x1@fgpay', found: true, name: 'X', mobile: '5712345678', viaMobile: true }))
+      .toEqual({ upiId: 'x1@fgpay', found: true, name: 'X', mobile: '5712345678', viaMobile: true });
   });
 
   it('the account view never shows the PIN hash or the balance', () => {
@@ -159,8 +170,9 @@ describe('what each side may see', () => {
     const account = { upiId: 'a.b123@fgpay', bankName: 'FinGuard Demo Bank', accountLast4: '0042', pinSet: true, balancePaise: 5_000_000,
       pin: { hash: '$2b$10$secret', lockedUntil: new Date(now + 60_000) } };
     const view = accountView(account, now);
-    expect(view).toEqual({ upiId: 'a.b123@fgpay', bankName: 'FinGuard Demo Bank', accountLast4: '0042', pinSet: true,
+    expect(view).toEqual({ upiId: 'a.b123@fgpay', mobile: null, bankName: 'FinGuard Demo Bank', accountLast4: '0042', pinSet: true,
       pinLockedUntil: new Date(now + 60_000), simulated: true });
+    expect(accountView({ ...account, mobile: '5712345678' }, now).mobile).toBe('5712345678');
     expect(accountView({ ...account, pin: { lockedUntil: new Date(now - 1) } }, now).pinLockedUntil).toBeNull();
   });
 
@@ -290,5 +302,103 @@ describe('FinGuard Pay validators', () => {
     expect((await request(app).post(`/u/${id}`).send({ action: 'TOP_UP', amount: 100_001 })).status).toBe(422);
     expect((await request(app).post(`/u/${id}`).send({ action: 'DRAIN' })).status).toBe(422);
     expect((await request(app).post('/u/nope').send({ action: 'RESET' })).status).toBe(422);
+  });
+});
+
+// ── TEJAS Pay-2 ─────────────────────────────────────────────────────────────────────────────────────────────
+describe('Pay-2: phone numbers, the fraud-risk number list and the name check', () => {
+  it('demo numbers start with 5 (never a real Indian mobile); customer numbers with 57', () => {
+    for (let i = 0; i < 200; i += 1) expect(makeMobile()).toMatch(/^57\d{8}$/);
+    for (const p of DEMO_PEOPLE) {
+      expect(p.mobile).toMatch(DEMO_MOBILE_PATTERN);
+      expect(p.mobile.startsWith('57')).toBe(false); // never clashes with a customer number
+      expect(upiIdForDemoMobile(p.mobile)).toBe(p.upiId);
+    }
+    expect(new Set(DEMO_PEOPLE.map((p) => p.mobile)).size).toBe(DEMO_PEOPLE.length);
+    expect(upiIdForDemoMobile('5000000000')).toBeNull();
+  });
+
+  it('typed numbers are normalised (+91, spaces, leading 0) and shown in groups', () => {
+    expect(normalizeMobile('+91 58110 00001')).toBe('5811000001');
+    expect(normalizeMobile('05811000001')).toBe('5811000001');
+    expect(normalizeMobile('5811-000-001')).toBe('5811000001');
+    expect(normalizeMobile('12345')).toBe('');
+    expect(normalizeMobile(undefined)).toBe('');
+    expect(formatMobile('5811000001')).toBe('+91 58110 00001');
+    expect(formatMobile(null)).toBe('');
+  });
+
+  it('the simulated fraud-risk list has the three telecom tiers, each on a scam profile', () => {
+    expect([...RISKY_NUMBERS.values()].sort()).toEqual(['HIGH', 'MEDIUM', 'VERY_HIGH']);
+    expect(riskyNumberTier('5900000101')).toBe('VERY_HIGH');
+    expect(riskyNumberTier('5811000001')).toBeNull();
+    expect(riskyNumberTier(null)).toBeNull();
+    for (const number of RISKY_NUMBERS.keys()) expect(upiIdForDemoMobile(number)).toBeTruthy();
+    expect(PAYEE_RISK_TIERS).toEqual(['NONE', 'MEDIUM', 'HIGH', 'VERY_HIGH']);
+    for (const text of Object.values(PAYEE_RISK_TEXT)) expect(text).not.toMatch(/\d+ (senders|people|customers)|₹/); // no one else's numbers
+  });
+
+  it('name check: a shared word is a match; a nickname like "Mummy" is a mismatch; no registered name is unknown', () => {
+    expect(nameCheck('Ravi', 'Ravi Kumar')).toBe('MATCH');
+    expect(nameCheck('ravi bhai', 'RAVI KUMAR')).toBe('MATCH');
+    expect(nameCheck('Zoë', 'Zoe Fernandes')).toBe('MATCH');
+    expect(nameCheck('Mummy', 'Ravi Traders')).toBe('MISMATCH');
+    expect(nameCheck('Landlord', null)).toBe('UNKNOWN');
+    expect(nameCheck('', 'Ravi Kumar')).toBeNull();
+    expect(NAME_CHECKS).toEqual(['MATCH', 'MISMATCH', 'UNKNOWN']);
+  });
+
+  it('the payer sees what they were shown before paying (saved name, name check, warning)', () => {
+    const view = publicPay({ kind: 'PERSON', upiRef: '412345678901', accountLast4: '0042', settlement: 'RESERVED', savedAs: 'Mummy',
+      nameCheck: 'MISMATCH', viaMobile: true, riskWarning: { tier: 'HIGH', reasons: ['x'], acknowledged: true } });
+    expect(view).toMatchObject({ savedAs: 'Mummy', nameCheck: 'MISMATCH', viaMobile: true, riskWarning: { tier: 'HIGH', reasons: ['x'], acknowledged: true } });
+    expect(publicPay({ kind: 'PERSON', upiRef: '1', accountLast4: '0001', settlement: 'DEBITED' })).not.toHaveProperty('riskWarning');
+  });
+
+  it('models: the warning on a payment; the account number and saved contacts', async () => {
+    const base = { userId: '64b000000000000000000001', amount: 10, merchantName: 'M', paymentMethod: 'UPI', deviceId: 'd', fraudScore: 1,
+      riskLevel: 'LOW', recommendedAction: 'APPROVE', status: 'APPROVED' };
+    const pay = { kind: 'PERSON', upiRef: '412345678901', accountLast4: '0042', fromUpiId: 'a1@fgpay', fromName: 'A', settlement: 'DEBITED' };
+    await expect(new TransactionModel({ ...base, pay: { ...pay, riskWarning: { tier: 'HIGH', reasons: ['r'], acknowledged: true }, nameCheck: 'MISMATCH', savedAs: 'Mummy' } }).validate()).resolves.toBeUndefined();
+    await expect(new TransactionModel({ ...base, pay: { ...pay, riskWarning: { tier: 'NONE' } } }).validate()).rejects.toThrow();
+    await expect(new TransactionModel({ ...base, pay: { ...pay, nameCheck: 'MAYBE' } }).validate()).rejects.toThrow();
+    const acc = { userId: '64b000000000000000000001', upiId: 'a1@fgpay', accountLast4: '0042', balancePaise: 1 };
+    await expect(new BankAccountModel({ ...acc, mobile: '5712345678' }).validate()).resolves.toBeUndefined();
+    await expect(new BankAccountModel({ ...acc, mobile: '9876543210' }).validate()).rejects.toThrow(); // a real-looking number is never given
+    const contacts = Array.from({ length: 51 }, (_, i) => ({ upiId: `c${i}@fgpay`, nickname: `C${i}`, savedAt: new Date() }));
+    await expect(new BankAccountModel({ ...acc, savedContacts: contacts }).validate()).rejects.toThrow(/50/);
+    await expect(new BankAccountModel({ ...acc, savedContacts: [{ upiId: 'c@fgpay', nickname: 'x'.repeat(41), savedAt: new Date() }] }).validate()).rejects.toThrow();
+    const index = BankAccountModel.schema.indexes().find(([keys]) => keys.mobile === 1);
+    expect(index[1]).toMatchObject({ unique: true, partialFilterExpression: { mobile: { $exists: true } } });
+    expect(AUDIT_ACTIONS).toContain('PAYMENT_REFUSED_RISKY_PAYEE');
+  });
+});
+
+describe('Pay-2 validators', () => {
+  it('lookup takes exactly one of ?upiId and ?mobile; a mobile is 10 digits (+91 / spaces allowed)', async () => {
+    const app = appWith('get', '/lookup', payLookupRules);
+    expect((await request(app).get('/lookup').query({ mobile: '+91 58110 00001' })).status).toBe(200);
+    expect((await request(app).get('/lookup').query({ mobile: '12345' })).status).toBe(422);
+    expect((await request(app).get('/lookup').query({ mobile: '4811000001' })).status).toBe(422);
+    expect((await request(app).get('/lookup').query({ upiId: 'a1@fgpay', mobile: '5811000001' })).status).toBe(422);
+    expect((await request(app).get('/lookup?mobile[$ne]=1')).status).toBe(422);
+  });
+
+  it('saved contacts: a UPI ID and a 1–40 character name', async () => {
+    const save = appWith('put', '/c', paySaveContactRules);
+    expect((await request(save).put('/c').send({ upiId: 'Ravi.Kumar@FGPAY', nickname: ' Ravi bhai ' })).body.body).toEqual({ upiId: 'ravi.kumar@fgpay', nickname: 'Ravi bhai' });
+    expect((await request(save).put('/c').send({ upiId: 'ravi.kumar@fgpay', nickname: '   ' })).status).toBe(422);
+    expect((await request(save).put('/c').send({ upiId: 'ravi.kumar@fgpay', nickname: 'x'.repeat(41) })).status).toBe(422);
+    expect((await request(save).put('/c').send({ upiId: 'nope', nickname: 'X' })).status).toBe(422);
+    const remove = appWith('delete', '/c/:upiId', payRemoveContactRules);
+    expect((await request(remove).delete('/c/ravi.kumar%40fgpay')).status).toBe(200);
+    expect((await request(remove).delete('/c/not-an-id')).status).toBe(422);
+  });
+
+  it('POST /pay: acknowledgeRisk and viaMobile are true/false only', async () => {
+    const app = appWith('post', '/pay', payRules);
+    expect((await request(app).post('/pay').send({ ...PAY, acknowledgeRisk: true, viaMobile: true })).status).toBe(200);
+    expect((await request(app).post('/pay').send({ ...PAY, acknowledgeRisk: 'yes' })).status).toBe(422);
+    expect((await request(app).post('/pay').send({ ...PAY, viaMobile: 1 })).status).toBe(422);
   });
 });

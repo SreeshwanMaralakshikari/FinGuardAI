@@ -232,7 +232,7 @@ const findReplay = async (userId, idempotencyKey) => {
  *                                     location, payeeVpa?, idempotencyKey? } — already validated / sanitised
  * @param {{ ip?: string, simulated?: boolean }} [args.context]  request context (client ip for the audit trail;
  *                                   `simulated` is set ONLY by the admin simulation generator, never from a request, A-08)
- * @param {{ payee: object, note?: string, pin: string }} [args.pay]  TEJAS Pay-1: set only by the FinGuard Pay route
+ * @param {{ payee: object, note?: string, pin: string, riskWarning?: object }} [args.pay]  TEJAS Pay-1: set only by the FinGuard Pay route
  *                                   (payee = payService.lookupPayee result; the payload then carries paymentMethod UPI
  *                                   and the payee's UPI ID). The PIN, limits and balance are checked inside the lock.
  * @returns {Promise<{ transaction: object, alert: object|null, fraud: object, replayed: boolean }>}
@@ -268,7 +268,7 @@ export const processTransaction = async ({ user, payload, context = {}, pay = nu
     // 0c. TEJAS Pay-1: a FinGuard Pay payment needs the right UPI PIN, room in today's limits and enough balance.
     //     Refused → PayError, nothing stored. Inside the lock, so two payments can never spend the same rupee.
     const payFields = pay
-      ? await preparePayLocked({ user, payee: pay.payee, note: pay.note, pin: pay.pin, amount, ip })
+      ? await preparePayLocked({ user, payee: pay.payee, note: pay.note, pin: pay.pin, amount, ip, riskWarning: pay.riskWarning })
       : null;
 
     // 1. Load live thresholds — never hardcode (D-P4-08)

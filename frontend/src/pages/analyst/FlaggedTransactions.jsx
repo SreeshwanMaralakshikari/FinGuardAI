@@ -40,7 +40,7 @@ import CustomerResponseNote from '../../components/common/CustomerResponseNote.j
 import PayeePanel from '../../components/common/PayeePanel.jsx';
 import StepUpNote from '../../components/common/StepUpNote.jsx';
 import { payeeLabel } from '../../utils/payee.js';
-import { SETTLEMENT_TEXT } from '../../utils/pay.js';
+import { SETTLEMENT_TEXT, payCheckLines } from '../../utils/pay.js';
 
 // F-11: "Export CSV" writes the rows of the page that is loaded right now.
 const CSV_COLUMNS = [
@@ -111,6 +111,12 @@ function InvestigationDetail({ ctx, t, dev, note, onNote, creating, onOpenCase, 
               {t.pay.kind === 'MERCHANT' ? 'To a merchant' : 'To a person'} · {SETTLEMENT_TEXT[t.pay.settlement] ?? t.pay.settlement}
               {t.pay.note ? ` · note "${t.pay.note}"` : ''}
             </span>
+            {payCheckLines(t.pay).length > 0 && (
+              // TEJAS Pay-2: what the customer was shown before paying, and what they did
+              <ul className="mt-1 list-disc pl-5 text-xs text-gray-700" data-testid="pay-checks">
+                {payCheckLines(t.pay).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            )}
           </DetailRow>
         )}
         <DetailRow label="Location">{formatLocation(t.location)}</DetailRow>

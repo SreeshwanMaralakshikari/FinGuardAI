@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 import {
   PAYMENT_METHODS, RISK_LEVELS, TRANSACTION_STATUSES,
   SCORING_ENGINES, ML_FEATURE_KEYS, ML_FALLBACK_REASONS, ML_SIGNAL_TYPES, CUSTOMER_RESPONSES, SCORE_RULES,
-  ML_CHALLENGER_FEATURE_KEYS, STEP_UP_METHODS, STEP_UP_OUTCOMES, PAY_KINDS, PAY_SETTLEMENTS,
+  ML_CHALLENGER_FEATURE_KEYS, STEP_UP_METHODS, STEP_UP_OUTCOMES, PAY_KINDS, PAY_SETTLEMENTS, PAYEE_RISK_TIERS,
+  NAME_CHECKS,
 } from '../utils/enums.js';
 
 const { Schema } = mongoose;
@@ -147,6 +148,17 @@ const paySchema = new Schema(
     settledAt:    { type: Date },                                             // when the money was taken (or released)
     balanceAfter: { type: Number, min: 0 },                                   // ₹ left in the account right after the debit
     failure:      { type: String, enum: ['INSUFFICIENT_BALANCE'] },           // approved, but the money could not be sent
+    // TEJAS Pay-2: what the customer was shown before paying (evidence for the fraud team)
+    savedAs:      { type: String, trim: true, maxlength: 40 },               // their own name for this contact, if saved
+    nameCheck:    { type: String, enum: [...NAME_CHECKS] },                   // savedAs vs the registered name
+    viaMobile:    { type: Boolean },                                          // paid by phone number
+    riskWarning: {
+      type: new Schema({
+        tier:         { type: String, enum: [...PAYEE_RISK_TIERS.filter((t) => t !== 'NONE')], required: true },
+        reasons:      { type: [String], default: [] },
+        acknowledged: { type: Boolean, default: false },                     // "I understand the risk" (HIGH)
+      }, { _id: false }),
+    },
   },
   { _id: false }
 );
