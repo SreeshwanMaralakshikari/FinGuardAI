@@ -3,6 +3,36 @@
 Newest round first. Rounds 2 and 3 (the two audits of the Phase 1–9 code) are documented in `docs/audit/`
 and in the round reports; Phase 10 itself is described in `docs/PHASE_10_ML_INTEGRATION.md`.
 
+## TEJAS Pay-1b: FinGuard Pay screens — the app-style payment flow (14 Dec 2026)
+
+The customer screens of FinGuard Pay (backend: Pay-1a). Our own name and look; every screen says it is a simulation.
+On a phone the screens fill the page like an app; on a laptop they sit in a phone-sized frame.
+
+- **Pay home** (`/customer/pay`, `pages/customer/pay/PayHome.jsx`): demo bank account and own UPI ID (copy),
+  "Check balance" after the UPI PIN (`components/pay/BalanceDialog.jsx`: balance, money set aside, spendable now),
+  create-PIN prompt on the first visit, PIN-lock notice with the reset link, quick actions, "Pay again" (recent
+  payees), today's limits, the "paying from" city (the fraud rules need one; kept in this browser), the payment sound
+  switch, and recent activity.
+- **Paying** (`/customer/pay/send`, `PaySend.jsx`): type a UPI ID and "Verify" (registered name; "Name not available" +
+  warning when unknown; own UPI ID refused), or pick a recent payee or a demo contact; amount (₹1 to ₹1,00,000) and
+  note; summary + UPI PIN (`components/pay/PinPad.jsx`: masked box + number pad, cleared after every try); result
+  (`components/pay/PayResult.jsx`): Paid (reference, account, balance left), Extra check needed (the D3 security code
+  in place, then the final screen with the balance read back from the server), Held (money set aside, not sent),
+  Stopped (no money taken, main reason), Not completed, Not sent. Refusals keep the PIN step with the way out (reset
+  PIN, Payment controls, change the amount). The Idempotency-Key is kept for retries and renewed after a stored
+  payment. `?to=` ("Pay again") starts at the amount.
+- **History** (`/customer/pay/history`), **UPI PIN** (`/customer/pay/pin`: create, change with the current PIN, or
+  "Forgot UPI PIN" with the account password; easy PINs refused before sending).
+- **Bottom menu on phones** (`components/shared/BottomNav.jsx`: Home, Pay, History, Alerts, Profile; below `lg`
+  only) and "FinGuard Pay" in the customer sidebar. Payment sound (two short notes, Web Audio) and vibration after a
+  payment is sent; can be muted.
+- **Elsewhere:** notification type `PAY_UPDATE` (colour, wallet icon, opens FinGuard Pay or the payment that could not
+  be sent); the customer's payment detail shows "Paid with", UPI reference, what happened to the money and the note;
+  analysts see "FinGuard Pay: to a person / merchant · money …" on a flagged payment; admins get "Demo money" on each
+  customer row (`components/pay/DemoBalanceDialog.jsx`: balance, set aside, PIN state, add up to ₹1,00,000, reset).
+- **Tests:** `src/__tests__/tejas.pay.test.jsx` (28). Browser check (production build, mocked API, axe WCAG 2.1 AA,
+  1280/375 px, light/dark): 64 new screens and the 72 earlier ones, 0 problems.
+
 ## TEJAS Pay-1a fix 1: audit lookups in the new database tests (14 Dec 2026)
 
 Laptop run of `tejas.pay.api.test.js`: 16/19. The three failures were the test's own audit-log queries: they filtered on

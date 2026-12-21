@@ -25,6 +25,11 @@ function targetFor(n, role) {
   // TEJAS D3: a security code (or how the check ended) opens that payment, where the code is entered
   if (n.type === 'STEP_UP_CODE' && role === 'CUSTOMER' && n.relatedEntityId) return `/customer/transactions?open=${n.relatedEntityId}`;
   if (n.type === 'PAYMENT_CONTROL' && role === 'CUSTOMER') return '/customer'; // TEJAS D4: Payment controls are on the dashboard
+  // TEJAS Pay-1: FinGuard Pay news — a payment that could not be sent opens that payment; the rest (money received,
+  // UPI PIN, demo balance) opens FinGuard Pay
+  if (n.type === 'PAY_UPDATE' && role === 'CUSTOMER') {
+    return n.relatedEntityType === 'TRANSACTION' && n.relatedEntityId ? `/customer/transactions?open=${n.relatedEntityId}` : '/customer/pay';
+  }
   if (role === 'CUSTOMER') return '/customer/fraud-alerts';
   return null;
 }
@@ -130,7 +135,7 @@ export default function NotificationPanel() {
                   className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-gray-50 ${n.isRead ? '' : 'bg-primary-50/60'}`}
                 >
                   <span className={`mt-0.5 ${NOTIFICATION_COLORS[n.type]?.icon ?? 'text-gray-500'}`}>
-                    <Icon name={{ FRAUD_ALERT: 'alert', STEP_UP_CODE: 'shield', PAYMENT_CONTROL: 'shield' }[n.type] ?? 'briefcase'} className="h-4 w-4" />
+                    <Icon name={{ FRAUD_ALERT: 'alert', STEP_UP_CODE: 'shield', PAYMENT_CONTROL: 'shield', PAY_UPDATE: 'wallet' }[n.type] ?? 'briefcase'} className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-gray-900">{n.title}</span>

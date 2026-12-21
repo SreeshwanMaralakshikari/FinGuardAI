@@ -3,18 +3,20 @@
  * @description Sidebar + Navbar + routed content, shared by the three role layouts (D-P7-01).
  *   Content is wrapped in an ErrorBoundary keyed by the route, so a crash on one
  *   page does not survive navigation to another.
+ *   TEJAS Pay-1: `bottomNav` (customers) adds the phone bottom menu and room for it under the page.
  *   F-05: a "Skip to main content" link (first tab stop) and focus moved to the page <h1> after
  *   every route change (utils/routeFocus.js; PageHeader does the focusing).
  */
 import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
+import BottomNav from './BottomNav.jsx';
 import Navbar from './Navbar.jsx';
 import ErrorBoundary from '../common/ErrorBoundary.jsx';
 import Spinner from '../common/Spinner.jsx';
 import { requestRouteFocus } from '../../utils/routeFocus.js';
 
-export default function AppShell({ navItems }) {
+export default function AppShell({ navItems, bottomNav = null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
   const mainRef = useRef(null);
@@ -44,7 +46,7 @@ export default function AppShell({ navItems }) {
       <Sidebar navItems={navItems} open={menuOpen} onClose={() => setMenuOpen(false)} />
       <div className="lg:pl-64">
         <Navbar onMenuClick={() => setMenuOpen(true)} />
-        <main id="main-content" ref={mainRef} tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6 sm:px-6 focus:outline-none">
+        <main id="main-content" ref={mainRef} tabIndex={-1} className={`mx-auto max-w-7xl px-4 py-6 sm:px-6 focus:outline-none ${bottomNav ? 'pb-24 lg:pb-6' : ''}`}>
           <ErrorBoundary key={pathname}>
             <Suspense fallback={<Spinner />}>
               <Outlet />
@@ -52,6 +54,7 @@ export default function AppShell({ navItems }) {
           </ErrorBoundary>
         </main>
       </div>
+      {bottomNav && <BottomNav items={bottomNav} />}
     </div>
   );
 }

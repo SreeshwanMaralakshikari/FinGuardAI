@@ -40,6 +40,7 @@ import CustomerResponseNote from '../../components/common/CustomerResponseNote.j
 import PayeePanel from '../../components/common/PayeePanel.jsx';
 import StepUpNote from '../../components/common/StepUpNote.jsx';
 import { payeeLabel } from '../../utils/payee.js';
+import { SETTLEMENT_TEXT } from '../../utils/pay.js';
 
 // F-11: "Export CSV" writes the rows of the page that is loaded right now.
 const CSV_COLUMNS = [
@@ -103,6 +104,15 @@ function InvestigationDetail({ ctx, t, dev, note, onNote, creating, onOpenCase, 
         )}
         <DetailRow label="Merchant">{t.merchantName} {t.merchantCategory && <span className="text-gray-500">· {t.merchantCategory}</span>}</DetailRow>
         <DetailRow label="Payment method">{t.paymentMethod?.replace('_', ' ')}</DetailRow>
+        {t.pay && (
+          // TEJAS Pay-1: paid in the FinGuard Pay screens (person or merchant) and what happened to the money
+          <DetailRow label="FinGuard Pay">
+            <span data-testid="pay-detail">
+              {t.pay.kind === 'MERCHANT' ? 'To a merchant' : 'To a person'} · {SETTLEMENT_TEXT[t.pay.settlement] ?? t.pay.settlement}
+              {t.pay.note ? ` · note "${t.pay.note}"` : ''}
+            </span>
+          </DetailRow>
+        )}
         <DetailRow label="Location">{formatLocation(t.location)}</DetailRow>
         <DetailRow label="IP address">{t.ipAddress}</DetailRow>
         <DetailRow label="Status"><TxStatusBadge status={t.status} /></DetailRow>

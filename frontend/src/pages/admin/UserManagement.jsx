@@ -6,7 +6,8 @@
  *   ADMIN accounts cannot be toggled (the API answers 403) and you cannot deactivate yourself.
  *   N-02: a failed load shows the error + Retry (not "No users found"); N-07: the confirm dialog
  *   cannot be dismissed while the request is running. A-08: users created by the demo-data generator
- *   (isSimulated) carry a "Simulated" tag.
+ *   (isSimulated) carry a "Simulated" tag. TEJAS Pay-1: "Demo money" on a customer row opens their FinGuard Pay
+ *   demo balance (components/pay/DemoBalanceDialog.jsx).
  */
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -24,6 +25,7 @@ import Alert from '../../components/common/Alert.jsx';
 import LoadError from '../../components/common/LoadError.jsx';
 import BusyRegion from '../../components/common/BusyRegion.jsx';
 import Modal from '../../components/common/Modal.jsx';
+import DemoBalanceDialog from '../../components/pay/DemoBalanceDialog.jsx';
 
 export default function UserManagement() {
   const me = useAppSelector((s) => s.auth.user);
@@ -33,6 +35,7 @@ export default function UserManagement() {
   const [active, setActive] = useState('');
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState(null); // user awaiting confirmation
+  const [demoUser, setDemoUser] = useState(null); // TEJAS Pay-1: customer whose demo money is open
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -133,6 +136,16 @@ export default function UserManagement() {
                         >
                           {u.isActive ? 'Deactivate' : 'Activate'}
                         </button>
+                        {u.role === ROLES.CUSTOMER && (
+                          <button
+                            type="button"
+                            aria-label={`Demo money of ${u.name}`}
+                            className={`${BTN.base} ${BTN.ghost} ${BTN.sm} ml-2`}
+                            onClick={() => setDemoUser(u)}
+                          >
+                            Demo money
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -144,6 +157,8 @@ export default function UserManagement() {
       )}
 
       {!error && <Pagination page={page} limit={pagination.limit} total={pagination.total} onChange={setPage} />}
+
+      <DemoBalanceDialog user={demoUser} onClose={() => setDemoUser(null)} />
 
       <Modal
         open={target !== null}

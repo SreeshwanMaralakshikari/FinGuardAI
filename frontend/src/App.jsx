@@ -30,6 +30,10 @@ const FraudAlerts         = lazy(() => import('./pages/customer/FraudAlerts.jsx'
 const SubmitTransaction   = lazy(() => import('./pages/customer/SubmitTransaction.jsx'));
 const TrustScore          = lazy(() => import('./pages/customer/TrustScore.jsx'));
 const Profile             = lazy(() => import('./pages/customer/Profile.jsx'));
+const PayHome             = lazy(() => import('./pages/customer/pay/PayHome.jsx'));    // TEJAS Pay-1
+const PaySend             = lazy(() => import('./pages/customer/pay/PaySend.jsx'));    // TEJAS Pay-1
+const PayHistory          = lazy(() => import('./pages/customer/pay/PayHistory.jsx')); // TEJAS Pay-1
+const PayPin              = lazy(() => import('./pages/customer/pay/PayPin.jsx'));     // TEJAS Pay-1
 
 const AnalystDashboard    = lazy(() => import('./pages/analyst/AnalystDashboard.jsx'));
 const FlaggedTransactions = lazy(() => import('./pages/analyst/FlaggedTransactions.jsx'));
@@ -115,6 +119,10 @@ export default function App() {
                 <Route path="/customer/submit-transaction" element={<SubmitTransaction />} />
                 <Route path="/customer/trust-score"        element={<TrustScore />} />
                 <Route path="/customer/profile"            element={<Profile />} />
+                <Route path="/customer/pay"                element={<PayHome />} />
+                <Route path="/customer/pay/send"           element={<PaySend />} />
+                <Route path="/customer/pay/history"        element={<PayHistory />} />
+                <Route path="/customer/pay/pin"            element={<PayPin />} />
               </Route>
             </Route>
           </Route>

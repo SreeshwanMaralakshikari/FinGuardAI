@@ -134,6 +134,7 @@ export const NOTIFICATION_COLORS = Object.freeze({
   CUSTOMER_RESPONSE:    { icon: 'text-amber-700'  },   // R4: a customer answered "Was this you?"
   STEP_UP_CODE:         { icon: 'text-sky-700'    },   // TEJAS D3: the simulated SMS with a security code
   PAYMENT_CONTROL:      { icon: 'text-red-700'    },   // TEJAS D4: a payment method was frozen / unfrozen
+  PAY_UPDATE:           { icon: 'text-primary-700' },  // TEJAS Pay-1: FinGuard Pay news (money received, UPI PIN, balance)
 });
 
 // ─── Button Variants ──────────────────────────────────────────────────────────

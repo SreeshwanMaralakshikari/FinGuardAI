@@ -7,11 +7,21 @@ import { ROLE_HOME } from './constants.js';
 
 export const CUSTOMER_NAV = [
   { to: '/customer',                    label: 'Dashboard',          icon: 'dashboard', end: true },
+  { to: '/customer/pay',                label: 'FinGuard Pay',       icon: 'wallet' },  // TEJAS Pay-1
   { to: '/customer/submit-transaction', label: 'Submit Transaction', icon: 'send' },
   { to: '/customer/transactions',       label: 'Transactions',       icon: 'list' },
   { to: '/customer/fraud-alerts',       label: 'Fraud Alerts',       icon: 'alert' },
   { to: '/customer/trust-score',        label: 'Trust Score',        icon: 'shield' },
   { to: '/customer/profile',            label: 'Profile',            icon: 'user' },
+];
+
+/** TEJAS Pay-1 (D-1): the customer's bottom menu on phones, like a payment app (components/shared/BottomNav.jsx). */
+export const CUSTOMER_BOTTOM_NAV = [
+  { to: '/customer/pay',           label: 'Home',    icon: 'home', end: true },
+  { to: '/customer/pay/send',      label: 'Pay',     icon: 'send' },
+  { to: '/customer/pay/history',   label: 'History', icon: 'clock' },
+  { to: '/customer/fraud-alerts',  label: 'Alerts',  icon: 'alert' },
+  { to: '/customer/profile',       label: 'Profile', icon: 'user' },
 ];
 
 export const ANALYST_NAV = [

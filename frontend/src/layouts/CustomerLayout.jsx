@@ -8,7 +8,7 @@ import { useAppDispatch } from '../store/hooks.js';
 import { fetchUnreadCountThunk } from '../store/slices/notificationSlice.js';
 import { useNotifications } from '../hooks/useNotifications.js';
 import AppShell from '../components/shared/AppShell.jsx';
-import { CUSTOMER_NAV } from '../utils/navigation.js';
+import { CUSTOMER_NAV, CUSTOMER_BOTTOM_NAV } from '../utils/navigation.js';
 
 export default function CustomerLayout() {
   const dispatch = useAppDispatch();
@@ -18,5 +18,5 @@ export default function CustomerLayout() {
     dispatch(fetchUnreadCountThunk());
   }, [dispatch]);
 
-  return <AppShell navItems={CUSTOMER_NAV} />;
+  return <AppShell navItems={CUSTOMER_NAV} bottomNav={CUSTOMER_BOTTOM_NAV} />;
 }

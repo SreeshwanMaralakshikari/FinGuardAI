@@ -77,6 +77,19 @@ export const API_PATHS = Object.freeze({
     PAYMENT_CONTROLS:   '/customer-api/payment-controls', // TEJAS D4: GET; PATCH …/:method { frozen }
   }),
 
+  // TEJAS Pay-1: FinGuard Pay (simulated UPI app) — backend routes/PayAPI.js
+  PAY: Object.freeze({
+    PAY:        '/customer-api/pay',            // POST { upiId, amount, note?, pin, deviceId, location } + Idempotency-Key
+    ACCOUNT:    '/customer-api/pay/account',    // GET → { account, limits, pinRules }
+    PIN:        '/customer-api/pay/pin',        // PUT { newPin, currentPin? }
+    PIN_RESET:  '/customer-api/pay/pin/reset',  // POST { password, newPin }
+    BALANCE:    '/customer-api/pay/balance',    // POST { pin } → { balance, reserved, available }
+    LOOKUP:     '/customer-api/pay/lookup',     // GET ?upiId=
+    CONTACTS:   '/customer-api/pay/contacts',   // GET → demo directory
+    RECENT:     '/customer-api/pay/recent',     // GET → "Pay again"
+    ACTIVITY:   '/customer-api/pay/activity',   // GET ?page&limit → sent + received
+  }),
+
   ANALYST: Object.freeze({
     FLAGGED_TRANSACTIONS: '/analyst-api/flagged-transactions',
     TRANSACTION_DETAIL:   '/analyst-api/flagged-transactions', // append /:id
@@ -107,6 +120,8 @@ export const API_PATHS = Object.freeze({
     AUDIT_LOGS:     '/admin-api/audit-logs',
     ML_STATUS:      '/admin-api/ml-status',          // Phase 10 (GET)
     MODEL_INSIGHTS: '/admin-api/model-insights',     // R4-08 (GET ?days=)
+    DEMO_ACCOUNT_SUFFIX: 'demo-account',             // TEJAS Pay-1: GET /admin-api/users/:id/demo-account
+    DEMO_BALANCE_SUFFIX: 'demo-balance',             // TEJAS Pay-1: POST /admin-api/users/:id/demo-balance { action, amount? }
   }),
 
   NOTIFICATIONS: Object.freeze({
